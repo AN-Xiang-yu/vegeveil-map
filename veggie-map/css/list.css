@@ -1,0 +1,913 @@
+/* 找店 (find a place): the top bar with search and quick filters, the filter dialog and the result list.
+   Plain rows separated by the theme's row rule; the one loud element of a row is the "你能吃" pill.
+   Colours, weights, radii, rules, shadows and motion come from the theme variables. */
+
+.filters-bar,
+.filters-card,
+.list-view {
+  /* smallest text: the theme's smallest size, never under 12px */
+  --list-fine: max(0.75rem, var(--fs-xs));
+  /* text typed into the search field: at least 16px, so phones do not zoom in when it gets focus */
+  --list-input: max(1rem, var(--fs-m));
+  /* size of a whole row while it is pressed: a wide surface moves less than a button */
+  --list-press: calc(1 - (1 - var(--press-scale)) * 0.3);
+}
+
+.list-view {
+  /* room a focused control keeps clear below it: air and the fade at the foot of the card (on phones, the floating dock
+     as well) */
+  --list-clear: 32px;
+  /* how far a row reaches below its name (facts, open line, fit line, padding): a focused row shows whole */
+  --list-row-rest: 116px;
+}
+
+@media (max-width: 599.98px), (max-width: 810.98px) and (min-height: 560px) {
+  .list-view {
+    --list-clear: calc(var(--dock-h) + var(--dock-gap) + 24px);
+  }
+}
+
+/* keyboard focus never rests under the dock: the panel scrolls a little further */
+.list-view :is(a, button, select) {
+  scroll-margin-bottom: var(--list-clear);
+}
+
+/* a row's name is its button and its focus ring is the whole row: the row's top edge and everything under the name stay in view */
+.list-view .list-row__open {
+  scroll-margin-top: 20px;
+  scroll-margin-bottom: calc(var(--list-clear) + var(--list-row-rest));
+}
+
+/* the peeking sheet is too low for a whole row: there the name only clears the dock (a larger margin would make the
+   browser scroll the whole app), and the list then rises to half height */
+.app[data-sheet="peek"] .list-view .list-row__open {
+  scroll-margin-bottom: var(--list-clear);
+}
+
+/* while the list rises, the panel still reaches below the screen: rows ask for no room until it settles
+   (list.js then shows the focused row whole) */
+.list-view.list-view--rising .list-row__open {
+  scroll-margin: 0;
+}
+
+/* ---------- top bar: search field ---------- */
+
+.filters-search {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 0 4px 0 16px;
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+}
+
+.filters-search:has(.filters-search__input:focus-visible) {
+  box-shadow: var(--focus);
+}
+
+.filters-search__icon {
+  flex: none;
+  display: flex;
+  color: var(--ink-2);
+}
+
+.filters-search__input {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  padding: 0 6px 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  font-size: var(--list-input);
+  font-weight: var(--w-text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.filters-search__input:focus-visible {
+  box-shadow: none;
+}
+
+.filters-search__input::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+.filters-search__input::-webkit-search-cancel-button,
+.filters-search__input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.filters-search__clear,
+.filters-search__more {
+  background: transparent;
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+.filters-search__clear:active,
+.filters-search__more:active {
+  transition-duration: var(--t-fast);
+}
+
+.filters-search__clear {
+  color: var(--ink-2);
+}
+
+.filters-search__rule {
+  flex: none;
+  width: 1px;
+  height: 22px;
+  margin: 0 2px;
+  background: var(--line);
+}
+
+.filters-search__more {
+  position: relative;
+}
+
+.filters-search__count {
+  position: absolute;
+  top: 3px;
+  right: 1px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--select-bg);
+  color: var(--select-fg);
+  font-size: var(--list-fine);
+  font-weight: var(--w-heavy);
+  line-height: 18px;
+  text-align: center;
+}
+
+/* ---------- top bar: quick filter chips ---------- */
+
+.filters-chips {
+  display: flex;
+  gap: 8px;
+  margin: 4px -12px 0;
+  padding: 6px 12px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-padding: 0 12px;
+}
+
+/* while a venue is open the chips do nothing on its page: only the search field stays (js/shell.js sets data-view);
+   返回列表 brings them back */
+.app[data-view="venue"] .filters-chips {
+  display: none;
+}
+
+.filters-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.filters-chips .chip,
+.filters-card .chip {
+  position: relative;
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+.filters-chips .chip:active,
+.filters-card .chip:active {
+  transition-duration: var(--t-fast);
+}
+
+.filters-chips .chip[data-pop] {
+  animation: list-pop var(--t-pop) var(--ease-spring);
+}
+
+/* a chosen chip wears the look's selected surface: in 果冻跳跳 a see-through green jelly with a soft inner highlight
+   (--select-tint, --select-face, --select-sheen); the other looks set them to the plain --select-bg and no light */
+.filters-chips .chip[aria-pressed="true"] {
+  background-color: var(--select-tint);
+  background-image: var(--select-face);
+  box-shadow: var(--select-sheen), var(--shadow-1);
+  -webkit-backdrop-filter: var(--jelly-glass, none); /* the map behind a see-through chip is softened, so its words never cut the label */
+  backdrop-filter: var(--jelly-glass, none);
+}
+
+.filters-chips .chip[aria-pressed="true"]:focus-visible {
+  box-shadow: var(--focus);
+}
+
+/* on a chosen chip the kind mark takes the chip's text colour, so it shows on any chip colour (in 清新绿 the chosen chip
+   is the same green as the vegan mark); the shapes still tell the kinds apart: dot, rounded square, ring */
+.filters-chips .chip[aria-pressed="true"] .kind-mark,
+.filters-card .chip[aria-pressed="true"] .kind-mark {
+  background: currentColor;
+}
+
+.filters-chips .chip[aria-pressed="true"] .kind-mark--options,
+.filters-card .chip[aria-pressed="true"] .kind-mark--options {
+  background: transparent;
+}
+
+/* the check mark of a chosen chip: the choice is told by the mark as well as by the colour. The chip keeps its width,
+   so the chips after it stay under the finger: on a chip with a kind mark the check takes the mark's place, on the
+   others it sits in the start padding, which grows while the end padding shrinks by the same amount */
+.filters-check {
+  display: none;
+  flex: none;
+}
+
+.chip[aria-pressed="true"] > .filters-check,
+.filters-radio.is-on > .filters-check {
+  display: inline-flex;
+  animation: filters-check var(--t-pop) var(--ease-spring);
+}
+
+/* with a kind mark: the 16px check, pulled in by 2px, fills the 14px slot of the mark */
+.chip[aria-pressed="true"] > .filters-check:has(+ .kind-mark) {
+  margin-right: -2px;
+}
+
+.chip[aria-pressed="true"] > .filters-check + .kind-mark {
+  display: none;
+}
+
+/* without one: 24px at the start and 8px at the end instead of 16px each, the check in the start padding. Only chips
+   that carry the check: pressed chips elsewhere keep their own padding */
+.chip[aria-pressed="true"]:has(> .filters-check):not(:has(> .kind-mark)),
+.filters-radio.is-on {
+  padding-left: 24px;
+  padding-right: 8px;
+}
+
+.chip[aria-pressed="true"]:not(:has(> .kind-mark)) > .filters-check,
+.filters-radio.is-on > .filters-check {
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  translate: 0 -50%;
+}
+
+@media (hover: hover) {
+  .filters-search__clear:hover,
+  .filters-search__more:hover {
+    background: var(--paper-3);
+  }
+}
+
+/* phones: the first four chips (营业中 and the three kinds, the product's core difference) fit the width of a 390px
+   phone without scrolling, in every look: tighter gaps, and the chips with a kind mark trade 6px of padding each.
+   Chips without a mark keep 16px, because a chosen one moves its check mark into the start padding (24px + 8px).
+   Every chip keeps its 44px height. Narrower than 390px (a 375px or 360px phone) the chips stay on one row too, with
+   13px labels and tighter padding, so the four still fit whole and the map keeps its height (see below). */
+@media (max-width: 599.98px), (max-width: 810.98px) and (min-height: 560px) {
+  .filters-chips {
+    gap: 6px;
+  }
+
+  .filters-chips .chip:has(> .kind-mark) {
+    gap: 6px;
+    padding: 0 10px;
+  }
+}
+
+/* narrow phones (360 to 389px): 营业中 trades 2px of padding a side (14px; a chosen one 22px + 6px, the check in the
+   start padding), the kind chips 1px more (9px) and a 5px gap; the four take about 336px of a 360px screen. The
+   other chips follow on the same row and scroll into view */
+@media (max-width: 389.98px) {
+  .filters-chips {
+    --filters-chip-narrow: 0.8125rem; /* 13px chip labels, above the 12px floor of the spec */
+    gap: 5px;
+    padding-left: 10px;
+    padding-right: 10px;
+    scroll-padding: 0 10px;
+  }
+
+  .filters-chips .chip {
+    padding: 0 14px;
+    font-size: var(--filters-chip-narrow);
+  }
+
+  .filters-chips .chip:has(> .kind-mark) {
+    gap: 5px;
+    padding: 0 9px;
+  }
+
+  .filters-chips .chip[aria-pressed="true"]:has(> .filters-check):not(:has(> .kind-mark)) {
+    padding-left: 22px;
+    padding-right: 6px;
+  }
+
+  .filters-chips .chip[aria-pressed="true"]:not(:has(> .kind-mark)) > .filters-check {
+    left: 5px;
+  }
+}
+
+/* in the side column the bar sits on paper: the field and the chips become flat instead of floating */
+@media (min-width: 811px), (min-width: 600px) and (max-height: 559.98px) {
+  .filters-search {
+    background: var(--paper-3);
+    box-shadow: none;
+  }
+
+  .filters-search__rule {
+    background: var(--ink-3);
+    opacity: 0.35;
+  }
+
+  .filters-chips {
+    flex-wrap: wrap;
+    margin: 10px 0 0;
+    padding: 0 0 10px;
+    overflow: visible;
+  }
+
+  .filters-chips .chip {
+    box-shadow: none;
+  }
+
+  .filters-chips .chip[aria-pressed="true"] {
+    box-shadow: var(--select-sheen);
+  }
+
+  .filters-chips .chip[aria-pressed="true"]:focus-visible {
+    box-shadow: var(--focus);
+  }
+
+  .filters-chips .chip:not([aria-pressed="true"]) {
+    background: var(--paper-3);
+  }
+
+  @media (hover: hover) {
+    .filters-search__clear:hover,
+    .filters-search__more:hover {
+      background: var(--paper);
+    }
+  }
+}
+
+/* a short window (a phone turned sideways): the chips stay on one row that scrolls sideways, so the card keeps its
+   height for the list */
+@media (min-width: 600px) and (max-height: 559.98px) {
+  .filters-chips {
+    flex-wrap: nowrap;
+    margin: 4px -6px 0;
+    padding: 6px 6px 8px; /* room for the focus ring, which a scrolling row would cut */
+    overflow-x: auto;
+  }
+}
+
+/* ---------- filter dialog ---------- */
+
+.filters-group + .filters-group {
+  margin-top: 20px;
+}
+
+.filters-group__title {
+  margin-bottom: 8px;
+  color: var(--ink-3);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+}
+
+.filters-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 0;
+  border-bottom: var(--row-rule);
+  cursor: pointer;
+}
+
+.filters-switch:last-child {
+  border-bottom: 0;
+}
+
+.filters-switch__label {
+  font-weight: var(--w-strong);
+}
+
+.filters-switch .switch {
+  transition: background var(--t-fast) linear, transform var(--t-pop) var(--ease-spring);
+}
+
+.filters-switch:active .switch {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-fast);
+}
+
+.filters-radio {
+  position: relative;
+  cursor: pointer;
+}
+
+.filters-radio.is-on {
+  background: var(--select-bg);
+  color: var(--select-fg);
+}
+
+.filters-radio:has(input:focus-visible) {
+  box-shadow: var(--focus);
+}
+
+.filters-foot__hint {
+  margin-bottom: 10px;
+  color: var(--ink-2);
+}
+
+.filters-foot__row {
+  display: flex;
+  gap: 10px;
+}
+
+.filters-foot__num {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+
+.filters-foot__num[data-pop] {
+  animation: list-pop var(--t-pop) var(--ease-spring);
+}
+
+/* ---------- list header ---------- */
+
+.list-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 2px 0 6px;
+}
+
+.list-head__title {
+  grid-column: 1;
+  grid-row: 1;
+  border-radius: var(--r-s);
+}
+
+.list-head__num {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the number and its 家 never part at a line end */
+.list-head__count,
+.list-head__part {
+  white-space: nowrap;
+}
+
+/* the real venues: how many the tags settle and how many are to be asked, in small type under the heading */
+.list-head__split {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-weight: var(--w-text);
+  letter-spacing: 0;
+}
+
+.list-head__title.is-mine .list-head__num {
+  padding: 0 0.32em;
+  border-radius: var(--r-pill);
+  background: var(--fit-bg);
+  color: var(--fit-fg);
+}
+
+.list-head__num[data-pop] {
+  animation: list-pop var(--t-pop) var(--ease-spring);
+}
+
+.list-head__switch {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.list-head__switch > button {
+  position: relative;
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+/* the segments keep the shared look; their target reaches the edge of the switch (44px) */
+.list-head__switch > button::after {
+  content: "";
+  position: absolute;
+  inset: -3px 0;
+}
+
+/* the switch's thumb: the look's selected surface (a small green jelly in 果冻跳跳, plain in the other looks) */
+.list-head__switch > button[aria-pressed="true"] {
+  background-color: var(--select-tint);
+  background-image: var(--select-face);
+  box-shadow: var(--select-sheen);
+}
+
+.list-head__switch > button[aria-pressed="true"]:focus-visible {
+  box-shadow: var(--focus);
+}
+
+.list-head__switch > button:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-fast);
+}
+
+.list-head__profile {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  flex-wrap: wrap;
+  white-space: nowrap;
+}
+
+/* the profile words stay whole; when they and "· 改忌口 · 看全部" do not fit on one line (narrow phones), the actions
+   move to a second line without their leading separator; only a profile wider than the line is cut. The words are a
+   quiet button that opens the diet card for the waiter: grey like plain text, a small card mark and a faint dotted
+   underline say it can be tapped, so it does not shout next to 改忌口 and 看全部 */
+.list-link.list-head__diet {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink-2);
+  font-weight: inherit;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--ink-3, currentColor);
+}
+
+.list-head__diet > svg {
+  flex: none;
+  align-self: center;
+  color: var(--accent-text);
+}
+
+.list-head__diet-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-head__acts {
+  flex: none;
+  padding-left: 0.3em;
+}
+
+@media (max-width: 389px) {
+  /* two lines: the tap areas of the diet words and of 改忌口 · 看全部 meet halfway between them instead of overlapping
+     (each still about 36px tall) */
+  .list-head__profile {
+    row-gap: 8px;
+  }
+
+  .list-head__diet::after {
+    bottom: -4px;
+  }
+
+  .list-head__acts .list-link::after {
+    top: -4px;
+  }
+
+  .list-head__acts {
+    flex-basis: 100%;
+    padding-left: 0;
+  }
+
+  .list-head__sep {
+    display: none;
+  }
+}
+
+.list-link {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--accent-text);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+/* a text button keeps its small look and still offers a 44px target */
+.list-link::after {
+  content: "";
+  position: absolute;
+  inset: -13px -8px;
+}
+
+.list-link:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-fast);
+}
+
+.list-sort {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: end;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+.list-sort:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-fast);
+}
+
+.list-sort__select {
+  min-height: 44px;
+  padding: 0 18px 0 6px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  text-align: right;
+  text-align-last: right;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.list-sort > svg {
+  position: absolute;
+  right: 0;
+  pointer-events: none;
+}
+
+@media (min-width: 811px), (min-width: 600px) and (max-height: 559.98px) {
+  .list-head__title {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------- rows ---------- */
+
+.list-row {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: var(--row-rule);
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+.list-row:first-child {
+  padding-top: 8px;
+}
+
+.list-row:active {
+  transform: scale(var(--list-press));
+  transition-duration: var(--t-fast);
+}
+
+/* soft slab behind the row under the pointer */
+.list-row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 -8px;
+  border-radius: var(--r-m);
+  background: var(--paper-2);
+  opacity: 0;
+  transition: opacity var(--t-fast) linear;
+}
+
+@media (hover: hover) {
+  .list-row:hover::before {
+    opacity: 1;
+  }
+}
+
+.list-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.list-row__name {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--fs-l);
+  font-weight: var(--w-heavy);
+  line-height: 1.25;
+}
+
+.list-row__mark {
+  margin-top: calc((1.25em - 14px) / 2);
+}
+
+.list-row__open {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-weight: inherit;
+  line-height: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* the name is the button; its hit area and its focus ring cover the whole row */
+.list-row__open::after {
+  content: "";
+  position: absolute;
+  inset: 0 -8px;
+  border-radius: var(--r-m);
+}
+
+.list-row__open:focus-visible {
+  box-shadow: none;
+}
+
+.list-row__open:focus-visible::after {
+  box-shadow: var(--focus);
+}
+
+.list-row__facts {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.list-row__closed {
+  color: var(--warn);
+}
+
+.list-row__match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 5px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+/* quiet tags next to the loud pill */
+.list-row__tag {
+  gap: 4px;
+  color: var(--ink-2);
+}
+
+.list-row__tag > svg {
+  flex: none;
+}
+
+/* ---------- what follows the rows ---------- */
+
+.list-more {
+  display: grid;
+  gap: 8px;
+  padding: 16px 0 0;
+  text-align: center;
+}
+
+.list-left {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 22px 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  text-align: center;
+}
+
+.list-fine {
+  color: var(--ink-3);
+  font-size: var(--list-fine);
+}
+
+.list-foot {
+  padding: 18px 0 0;
+  text-align: center;
+}
+
+/* ---------- empty state: a veggie face, one sentence, one action ---------- */
+
+.list-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding-top: 16px;
+}
+
+.list-empty__face {
+  width: 76px;
+  height: 76px;
+}
+
+.list-empty__text {
+  max-width: 18em;
+  color: var(--ink);
+  font-size: var(--fs-l);
+  font-weight: var(--w-heavy);
+  line-height: 1.3;
+}
+
+.list-tries {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.list-tries__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.list-tries .chip {
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+.list-tries .chip:active {
+  transition-duration: var(--t-fast);
+}
+
+@keyframes list-pop {
+  from {
+    transform: scale(0.8);
+  }
+}
+
+@keyframes filters-check {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+/* ---------- real venues (OpenStreetMap) ---------- */
+
+/* the hint over the list of real venues: one quiet line that offers the diet card, with a button to put it away */
+.list-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 2px 2px 2px 12px;
+  border-radius: var(--r-m);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.list-hint__card {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  text-align: left;
+}
+
+.list-hint__card > svg {
+  flex: none;
+  color: var(--accent-text);
+}
+
+.list-hint__close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+
+/* a real venue OpenStreetMap marks as having no vegan option, in 看全部 for a vegan profile */
+.list-row__fit--no {
+  color: var(--warn);
+}
+
+.list-head > .list-hint {
+  grid-column: 1 / -1;
+}
+
+.list-hint__card.list-link {
+  color: var(--ink-2);
+  font-weight: inherit;
+  text-decoration: none;
+}
+
+/* hours OpenStreetMap does not give, or gives in a way the app cannot read: quiet, not a warning */
+.list-row__unknown {
+  color: var(--ink-2);
+}
+
+.list-row__match:empty {
+  display: none;
+}

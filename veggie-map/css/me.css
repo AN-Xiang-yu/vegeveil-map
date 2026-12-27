@@ -1,0 +1,416 @@
+/* 我的 (profile, saved venues, your own checks and notes, settings, sources).
+   Plain rows with a rule between them; every colour, weight, radius, ring and timing is a theme variable,
+   so the screen follows whichever look is active. */
+
+/* Local values that have no theme token: sizes only. */
+.me {
+  /* the user's own avatar: big and friendly */
+  --me-avatar-size: 76px;
+  /* the pin inside a look preview: a smaller copy of the map pin */
+  --me-look-pin: 26px;
+  /* the small copy of a photo next to its credit, in the photos' 4:5 shape */
+  --me-thumb-w: 48px;
+  --me-thumb-h: 60px;
+}
+
+.me-id {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 2px 0 4px;
+}
+
+.me-id__avatar {
+  width: var(--me-avatar-size);
+  height: var(--me-avatar-size);
+}
+
+.me-diet {
+  font-size: var(--fs-l);
+  font-weight: var(--w-strong);
+}
+
+.me-fit {
+  width: fit-content;
+  margin-top: 2px;
+  color: var(--fit-text);
+  font-weight: var(--w-heavy);
+  font-variant-numeric: tabular-nums;
+  transform-origin: left center;
+}
+
+/* the count pops once when a saved profile changed it */
+.me-fit[data-pop] {
+  animation: me-pop var(--t-pop) var(--ease-spring);
+}
+
+@keyframes me-pop {
+  from {
+    transform: scale(0.8);
+  }
+}
+
+.me-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.me-empty,
+.me-foot {
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.me-foot {
+  margin-top: 8px;
+  font-size: var(--fs-s);
+}
+
+/* ---------- rows ---------- */
+
+.me-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: var(--row-rule);
+}
+
+.me-list > :last-child {
+  border-bottom: 0;
+}
+
+.me-row__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.me-row__meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-weight: var(--w-text);
+  overflow-wrap: anywhere;
+  text-wrap: pretty; /* no single character left alone on the last line */
+}
+
+.me-gone {
+  color: var(--ink-2);
+}
+
+.me-small {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: var(--fs-s);
+}
+
+.me-confirm {
+  margin-top: 10px;
+  padding: 12px 14px 14px;
+  border-radius: var(--r-m);
+  background: var(--paper-2);
+}
+
+/* saved and followed venues: the row opens the venue, the cross takes it off the list */
+.me-venue {
+  display: block;
+  min-height: 44px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  text-align: left;
+  transition: background var(--t-fast) linear;
+}
+
+.me-venue:active {
+  background: var(--paper-2);
+}
+
+.me-venue__name {
+  display: block;
+  font-size: var(--fs-l);
+  font-weight: var(--w-heavy);
+  overflow-wrap: anywhere;
+}
+
+.me-venue__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+}
+
+.me-venue__fit {
+  color: var(--fit-text);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.me-venue__fit[data-ok="false"] {
+  color: var(--ink-2);
+  font-weight: var(--w-text);
+}
+
+/* the same facts a list row gives (walk, open state, fit), so two saved places can be compared */
+.me-venue__more {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+}
+
+.me-remove {
+  background: transparent;
+  color: var(--ink-2);
+}
+
+/* one look out of several: a native radio stretched over its row */
+.me-pick {
+  position: relative;
+  display: block;
+  border-bottom: var(--row-rule);
+}
+
+.me-pick__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.me-pick__face {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 4px;
+  border-radius: var(--r-m);
+  transition: background var(--t-fast) linear;
+}
+
+.me-pick__dot {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-pill);
+  background: var(--line);
+  box-shadow: inset 0 0 0 2px var(--ink-2); /* a ring dark enough to see on every look's paper */
+  color: transparent;
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.me-pick__label {
+  display: block;
+  font-weight: var(--w-strong);
+}
+
+.me-pick__input:checked + .me-pick__face .me-pick__dot {
+  box-shadow: none;
+  background: var(--select-bg);
+  color: var(--select-fg);
+}
+
+.me-pick__input:active + .me-pick__face {
+  background: var(--paper-2);
+}
+
+.me-pick__input:active + .me-pick__face .me-pick__dot {
+  transform: scale(var(--press-scale));
+}
+
+.me-pick__face[data-pop] .me-pick__dot {
+  animation: me-pop-dot var(--t-pop) var(--ease-spring);
+}
+
+.me-pick__input:focus-visible + .me-pick__face {
+  box-shadow: var(--focus);
+}
+
+/* the look that was just chosen pops once */
+@keyframes me-pop-dot {
+  from {
+    transform: scale(0.4);
+  }
+}
+
+/* a small preview of each look; js/ui/me.js sets that look's own variables on .me-look, so everything inside
+   (map ground, pin, pressable key, selected chip, type) is drawn the way that look draws it */
+.me-look {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-m);
+  background: var(--map-land);
+  box-shadow: var(--card-ring);
+  color: var(--ink);
+  font-family: var(--font);
+}
+
+/* until its variables arrive the preview keeps its place but shows nothing, so it never shows the wrong look */
+.me-look[data-ready="false"] {
+  visibility: hidden;
+}
+
+.me-look__pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--me-look-pin);
+  height: var(--me-look-pin);
+  border: var(--pin-border);
+  border-radius: var(--pin-vegan-radius);
+  background: var(--pin-face-vegan);
+  color: var(--pin-vegan-ink);
+  box-shadow: var(--pin-inset), var(--shadow-pin);
+}
+
+.me-look__key {
+  display: inline-flex;
+  align-items: center;
+  height: var(--me-look-pin);
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--key-face);
+  color: var(--on-accent);
+  box-shadow: var(--key-raised);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-heavy);
+}
+
+.me-look__chip {
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--me-look-pin) - 4px);
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--select-bg);
+  color: var(--select-fg);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-strong);
+}
+
+/* on a narrow phone the chip makes room for the look's note */
+@media (max-width: 380px) {
+  .me-look__chip {
+    display: none;
+  }
+}
+
+/* ---------- about, sources, device data ---------- */
+
+.me-points > li {
+  margin-top: 8px;
+  color: var(--ink-2);
+}
+
+.me-sources {
+  margin: 0;
+}
+
+.me-source {
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: var(--row-rule);
+}
+
+.me-source:last-child {
+  border-bottom: 0;
+}
+
+.me-source > dt {
+  flex: none;
+  width: 4.5em;
+  color: var(--ink-2);
+}
+
+.me-source > dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* the photo list takes the full width under its row instead of the narrow value column */
+.me-source--wrap {
+  flex-wrap: wrap;
+}
+
+.me-source > .me-source__wide {
+  flex: 1 1 100%;
+}
+
+.me-credit {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 0 2px;
+  border-bottom: var(--row-rule);
+}
+
+.me-credit:first-child {
+  padding-top: 0;
+}
+
+.me-credit:last-child {
+  border-bottom: 0;
+}
+
+.me-credit__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+
+.me-out {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--r-s);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  text-underline-offset: 3px;
+}
+
+.me-out--plain {
+  color: var(--ink-2);
+  font-weight: var(--w-text);
+}
+
+/* the map datasets, in the French form the portal asks for */
+.me-datasets > li {
+  padding: 10px 0;
+  border-bottom: var(--row-rule);
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  overflow-wrap: anywhere;
+}
+
+.me-datasets > li:last-child {
+  border-bottom: 0;
+}
+
+/* the dataset name stays inside its sentence; padding gives it a touch area at least 44 px tall
+   (about 15 px of text plus 15 px above and below) without spreading the lines */
+.me-dataset > .me-out {
+  display: inline;
+  padding: 15px 0;
+  color: var(--ink);
+}

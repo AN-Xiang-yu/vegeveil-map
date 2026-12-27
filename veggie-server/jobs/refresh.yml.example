@@ -1,0 +1,69 @@
+# Draft GitHub Actions workflow for the weekly data refresh of veggie-map.
+# It is saved outside .github/workflows on purpose, so nothing runs. To use it:
+#   1. copy it to .github/workflows/refresh.yml;
+#   2. check every step once by hand (see veggie-server/jobs/refresh.md);
+#   3. allow the workflow to open pull requests (Settings > Actions > General >
+#      "Allow GitHub Actions to create and approve pull requests").
+# It never pushes to the default branch: it opens (or updates) one pull request
+# that a person reviews and merges.
+name: weekly data refresh
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"   # Mondays 03:17 UTC, after IDFM's weekend GTFS publication
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: data-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python packages (check_map_data.py and the Overture step)
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet "shapely>=2.1" pyproj numpy duckdb
+
+      - name: Refresh
+        env:
+          REFRESH_WORK: ${{ runner.temp }}/refresh
+          PYTHON: ${{ runner.temp }}/venv/bin/python
+          DUCKDB_PYTHON: ${{ runner.temp }}/venv/bin/python
+        run: bash veggie-server/jobs/refresh.sh
+
+      - name: Server tests (the app constants must still match)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test veggie-server/test/
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- veggie-map/data; then
+            echo "No data change this week."
+            exit 0
+          fi
+          branch="data-refresh/$(date -u +%Y-%m-%d)"
+          git config user.name "data-refresh bot"
+          git config user.email "data-refresh@users.noreply.github.com"
+          git switch -c "$branch"
+          git add veggie-map/data
+          git commit -m "Weekly data refresh $(date -u +%Y-%m-%d)"
+          git push -u origin "$branch"
+          gh pr create --title "Weekly data refresh $(date -u +%Y-%m-%d)" \
+            --body "Automatic weekly refresh: OSM venues, GTFS timetables, freshness checks. Check the counts in the job log before merging."

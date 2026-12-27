@@ -1,0 +1,1160 @@
+/* Base, app shell and shared components. Colours, radii, shadows and fonts come from theme.css. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font);
+  font-size: var(--fs-m);
+  font-weight: var(--w-text);
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--map-land);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+img,
+svg {
+  display: block;
+}
+
+a {
+  color: inherit;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: none;
+}
+
+/* the ring; headings and containers that only receive focus from script (tabindex -1) draw none.
+   The transparent outline costs nothing on screen, but in forced colours (Windows high contrast), where shadows
+   are dropped, the browser paints it in the system colour, so focus stays visible there too. */
+:focus-visible:not([tabindex="-1"]) {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: var(--focus);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: var(--r-s);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: var(--w-strong);
+}
+
+.skip:focus {
+  top: 12px;
+}
+
+/* ---------- shell ---------- */
+
+.app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  overflow: clip; /* where supported: no focus scroll can shift the whole app while the sheet moves */
+  --dock-h: 66px;
+  --dock-gap: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  --sheet-y: 50vh;
+  --sheet-rest: 50vh;
+}
+
+.stage,
+.map {
+  position: absolute;
+  inset: 0;
+}
+
+/* the map keeps its own layers (pins, labels) below the shell */
+.stage {
+  z-index: 0;
+}
+
+.map-tools {
+  position: absolute;
+  right: 12px;
+  z-index: 10;
+  bottom: calc(100% - var(--sheet-rest) + 12px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: bottom var(--t-sheet) var(--ease), opacity var(--t-fast) linear, visibility var(--t-fast) linear;
+}
+
+/* the scope line sits on its own plate: map labels under it would otherwise mix with its text.
+   The plate keeps 6px clear of the map buttons and its text as wide as before (302px on a 390px phone) */
+.scope {
+  position: absolute;
+  left: 10px;
+  z-index: 10;
+  bottom: calc(100% - var(--sheet-rest) + 10px);
+  width: fit-content;
+  max-width: calc(100% - 76px);
+  padding: 2px 6px;
+  border-radius: var(--r-s);
+  background: color-mix(in srgb, var(--map-land) 88%, transparent);
+  font-size: var(--fs-xs);
+  color: var(--map-label);
+  transition: bottom var(--t-sheet) var(--ease), opacity var(--t-fast) linear, visibility var(--t-fast) linear;
+}
+
+.scope:empty {
+  display: none;
+}
+
+/* phone layout: narrower than 811px, except short wide windows (see the side-card layout below and DESKTOP in
+   js/shell.js). With the list over the whole screen, the map buttons and the scope line would sit under the search bar */
+@media (max-width: 599.98px), (max-width: 810.98px) and (min-height: 560px) {
+  .app[data-sheet="full"] .map-tools,
+  .app[data-sheet="full"] .scope {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  /* nothing shows under the floating dock: a peeking sheet ends at the dock's top edge, so no pieces of the first row
+     stick out around or under it; the other heights and tabs fade out over the last 24px above that edge. While the
+     sheet is dragged the list shows whole (only the mask's opacity counts) */
+  .panel:not(.is-dragging) .panel__body {
+    --peek-cut: calc(100% - var(--dock-h) - var(--dock-gap));
+    -webkit-mask-image: linear-gradient(to bottom, var(--ink) calc(var(--peek-cut) - 24px), transparent var(--peek-cut));
+    mask-image: linear-gradient(to bottom, var(--ink) calc(var(--peek-cut) - 24px), transparent var(--peek-cut));
+  }
+
+  .app[data-tab="map"][data-sheet="peek"] .panel:not(.is-dragging) .panel__body {
+    -webkit-mask-image: linear-gradient(to bottom, var(--ink) var(--peek-cut), transparent var(--peek-cut));
+    mask-image: linear-gradient(to bottom, var(--ink) var(--peek-cut), transparent var(--peek-cut));
+  }
+
+  /* a control reached with Tab scrolls clear of the dock and the fade above it (the list and the venue page keep
+     their own margins, --list-clear and --venue-clear) */
+  .app:not([data-tab="map"]) .panel__body {
+    scroll-padding-bottom: calc(var(--dock-h) + var(--dock-gap) + 24px);
+  }
+}
+
+.side {
+  display: contents;
+}
+
+.topbar {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  top: 0;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 0;
+  pointer-events: none;
+}
+
+.topbar > * {
+  pointer-events: auto;
+}
+
+.panel {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  box-shadow: var(--shadow-sheet);
+  transform: translateY(var(--sheet-y));
+  transition: transform var(--t-sheet) var(--ease);
+}
+
+.panel.is-dragging {
+  transition: none;
+}
+
+.panel__grab {
+  position: relative;
+  flex: none;
+  display: flex;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  height: 24px;
+  width: 100%;
+  touch-action: none;
+  cursor: grab;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+}
+
+/* the handle is 24px tall: its middle part reaches 20px above the sheet, a 44px target */
+.panel__grab::before {
+  content: "";
+  position: absolute;
+  left: 30%;
+  right: 30%;
+  top: -20px;
+  bottom: 0;
+}
+
+.grabber {
+  width: 40px;
+  height: 5px;
+  margin-top: 9px;
+  border-radius: var(--r-pill);
+  background: var(--line);
+}
+
+.panel__body {
+  flex: none;
+  height: calc(100% - var(--sheet-rest) - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px calc(var(--dock-h) + var(--dock-gap) + 28px);
+}
+
+.dock {
+  position: absolute;
+  z-index: 40;
+  left: 14px;
+  right: 14px;
+  bottom: var(--dock-gap);
+  height: var(--dock-h);
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly; /* the two tabs 地图 and 我的 with the jelly key 忌口卡 in the middle */
+  border: var(--dock-border);
+  border-radius: var(--dock-radius);
+  background: var(--dock-bg);
+  box-shadow: var(--shadow-dock);
+}
+
+/* while the page starts the dock has no buttons yet: no empty pill */
+.dock:empty {
+  visibility: hidden;
+}
+
+.dock__tab {
+  flex: 1 1 0;
+  max-width: 76px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-m);
+  background: transparent;
+  color: var(--dock-fg-dim);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.dock__mine > span,
+.dock__tab > span {
+  line-height: 1.1;
+}
+
+/* the mark and the word sit over the dome's highlight */
+.dock__mine > svg,
+.dock__mine > span {
+  position: relative;
+}
+
+.dock__mine > svg {
+  width: var(--mine-icon);
+  height: var(--mine-icon);
+}
+
+.dock__tab[aria-current="page"] {
+  background: var(--dock-active-bg);
+  color: var(--dock-fg);
+}
+
+.dock__tab .dock__fill,
+.dock__tab[aria-current="page"] .dock__line {
+  display: none;
+}
+
+.dock__tab[aria-current="page"] .dock__fill {
+  display: block;
+}
+
+/* the centre key 忌口卡: in 果冻跳跳 a wide, low dome of clear green jelly that sits a little above the dock, with
+   what lies behind it softly showing through; a plain round key in the other looks. It opens the diet card */
+.dock__mine {
+  position: relative;
+  flex: none;
+  width: var(--mine-width, var(--mine-size));
+  height: var(--mine-size);
+  margin-top: var(--mine-lift);
+  padding: var(--mine-pad, 0px) 0 0;
+  border: var(--mine-border);
+  border-color: var(--mine-on-ring);
+  border-radius: var(--mine-radius, 50%);
+  background: var(--mine-on-bg);
+  color: var(--mine-ink);
+  box-shadow: var(--mine-on-shadow);
+  -webkit-backdrop-filter: var(--mine-glass, none); /* jelly: what lies behind is seen through the dome */
+  backdrop-filter: var(--mine-glass, none);
+  font-size: var(--mine-font, var(--fs-xs));
+  font-weight: var(--w-strong);
+  display: flex;
+  flex-direction: var(--mine-flow, column);
+  align-items: center;
+  justify-content: center;
+  gap: 1px 4px; /* 1px under the icon (column), 4px beside it (row) */
+  transition: transform var(--t-fast) var(--ease);
+}
+
+/* the white highlight of the jelly dome, at its upper left (--mine-shine; transparent in the flat looks) */
+.dock__mine::before {
+  content: "";
+  position: absolute;
+  left: 19%;
+  top: 11%;
+  width: 28%;
+  height: 16%;
+  border-radius: 50%;
+  background: var(--mine-shine, transparent);
+  transform: rotate(-30deg);
+  filter: blur(0.5px);
+  pointer-events: none;
+}
+
+/* the jelly light spot (--pin-caustic 1): the dome focuses the light into a bright patch in its shadow, under its
+   lower right; 0 in the other looks */
+.dock__mine::after {
+  content: "";
+  position: absolute;
+  left: 52%;
+  bottom: -10px;
+  width: 50%;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 1) 0, rgba(214, 255, 228, 0.95) 28%, rgba(62, 219, 138, 0.32) 62%, rgba(62, 219, 138, 0) 100%);
+  opacity: var(--pin-caustic, 0);
+  pointer-events: none;
+}
+
+/* in the dock the ring is drawn in the dock's own colours, so it shows on a dark dock as well as on a light one;
+   the key's own shadow would cover the ring: while focused it wears the ring instead */
+.dock__tab:focus-visible,
+.dock__mine:focus-visible {
+  box-shadow: var(--focus-dock);
+}
+
+/* the centre key travels down when pressed, like the main button */
+.dock__mine:active {
+  transform: translateY(var(--key-travel)) scale(var(--press-scale));
+}
+
+.dock__tab:active {
+  transform: scale(var(--press-scale));
+}
+
+.view {
+  min-height: 100%;
+}
+
+/* tabs other than the map: the panel becomes a full page on a phone */
+.app:not([data-tab="map"]) .topbar,
+.app:not([data-tab="map"]) .map-tools,
+.app:not([data-tab="map"]) .scope,
+.app:not([data-tab="map"]) .panel__grab {
+  display: none;
+}
+
+.app:not([data-tab="map"]) .panel {
+  transform: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.app:not([data-tab="map"]) .panel__body {
+  height: 100%;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+}
+
+/* side-card layout: 811px and wider, and short wide windows such as a phone turned sideways (DESKTOP in js/shell.js) */
+@media (min-width: 811px), (min-width: 600px) and (max-height: 559.98px) {
+  .app {
+    --side-w: 408px;
+    --sheet-rest: 100vh;
+  }
+
+  .side {
+    position: absolute;
+    z-index: 30;
+    left: 16px;
+    top: 16px;
+    bottom: 16px;
+    width: var(--side-w);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--paper);
+    border-radius: var(--r-xl);
+    box-shadow: var(--shadow-2);
+  }
+
+  .topbar {
+    position: static;
+    flex: none;
+    padding: 16px 16px 4px;
+  }
+
+  .panel,
+  .app:not([data-tab="map"]) .panel {
+    position: static;
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    transform: none;
+    transition: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .panel__grab {
+    display: none;
+  }
+
+  .panel__body,
+  .app:not([data-tab="map"]) .panel__body {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+    padding: 8px 16px 44px;
+  }
+
+  /* the dock comes before the list in the page (it is the main navigation), but stays at the foot of the card */
+  .dock {
+    position: static;
+    order: 1;
+    flex: none;
+    margin: 0 14px 14px;
+  }
+
+  .map-tools {
+    right: 16px;
+    bottom: 16px;
+  }
+
+  .scope {
+    left: calc(var(--side-w) + 32px);
+    bottom: 14px;
+    max-width: calc(100% - var(--side-w) - 32px - 84px);
+  }
+
+  .app:not([data-tab="map"]) .map-tools,
+  .app:not([data-tab="map"]) .scope:not(:empty) {
+    display: flex;
+  }
+
+  /* the list fades out at its foot, just above the dock, instead of being cut off there */
+  .panel__body,
+  .app:not([data-tab="map"]) .panel__body {
+    -webkit-mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 28px), transparent);
+  }
+}
+
+/* a short wide window (a phone turned sideways): the dock becomes a rail down the left of the card, so the card's
+   height goes to the search bar and the list; the scope line moves to the top of the map, where it has room */
+@media (min-width: 600px) and (max-height: 559.98px) {
+  .app {
+    --side-w: min(456px, 60vw);
+  }
+
+  .side {
+    top: 8px;
+    bottom: 8px;
+    left: calc(env(safe-area-inset-left, 0px) + 8px);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .topbar {
+    grid-column: 2;
+    grid-row: 1;
+    padding: 10px 12px 2px;
+  }
+
+  .panel,
+  .app:not([data-tab="map"]) .panel {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .dock {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    height: auto;
+    margin: 8px 0 8px 8px;
+    padding: 8px;
+  }
+
+  .dock__tab {
+    flex: none;
+    width: 62px;
+    height: 52px;
+  }
+
+  .dock__mine {
+    width: var(--mine-size); /* the rail is one key wide: a wide key would widen it */
+    margin-top: 0;
+    flex-direction: column;
+  }
+
+  /* the dock is a rail at the side here, so nothing stands over the foot of the list */
+  .panel__body,
+  .app:not([data-tab="map"]) .panel__body {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .map-tools {
+    right: calc(env(safe-area-inset-right, 0px) + 12px);
+    bottom: 12px;
+  }
+
+  .scope {
+    left: calc(env(safe-area-inset-left, 0px) + var(--side-w) + 20px);
+    top: 8px;
+    bottom: auto;
+    max-width: calc(100% - var(--side-w) - 40px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+}
+
+/* ---------- shared components ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--paper-3);
+  color: var(--ink);
+  font-weight: var(--w-strong);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.btn:active {
+  transform: scale(var(--press-scale));
+}
+
+/* the main button is a key: a lit top edge, a shaded lower edge, and it travels down when pressed */
+.btn--primary {
+  background: var(--key-face);
+  color: var(--on-accent);
+  font-weight: var(--w-heavy);
+  box-shadow: var(--key-raised);
+  transition: transform var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.btn--primary:active {
+  transform: translateY(var(--key-travel)) scale(var(--press-scale));
+  box-shadow: var(--key-pressed);
+}
+
+.btn--primary[disabled] {
+  box-shadow: none;
+}
+
+.btn--ink {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.btn--line {
+  background: var(--paper);
+  box-shadow: var(--ring-line);
+}
+
+.btn--block {
+  display: flex;
+  width: 100%;
+}
+
+.btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.icon-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.icon-btn:active {
+  transform: scale(var(--press-scale));
+}
+
+.icon-btn--ink {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.icon-btn--soft {
+  background: var(--paper-3);
+}
+
+.icon-btn--float {
+  width: 48px;
+  height: 48px;
+  box-shadow: var(--shadow-1);
+}
+
+.chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--fs-chip);
+  font-weight: var(--w-strong);
+  white-space: nowrap;
+  box-shadow: var(--shadow-1);
+}
+
+.chip[aria-pressed="true"],
+.chip[aria-checked="true"] {
+  background: var(--select-bg);
+  color: var(--select-fg);
+}
+
+.chip:active {
+  transform: scale(var(--press-scale));
+}
+
+.chip--flat {
+  background: var(--paper-3);
+  box-shadow: none;
+}
+
+.kind-mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--pin-vegan-radius);
+  background: var(--pin-vegan);
+}
+
+.kind-mark--vegetarian {
+  border-radius: var(--pin-vegetarian-radius);
+  background: var(--pin-vegetarian);
+}
+
+.kind-mark--options {
+  background: var(--pin-options);
+  border: 2px solid currentColor;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--r-s);
+  background: var(--paper-3);
+  color: var(--ink);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-strong);
+  white-space: nowrap;
+}
+
+.tag--vegan {
+  background: var(--vegan);
+}
+
+.tag--vegetarian {
+  background: var(--vegetarian);
+}
+
+.tag--options {
+  background: var(--options);
+  box-shadow: var(--ring-line);
+}
+
+/* the "你能吃" pill */
+.tag--accent {
+  background: var(--fit-bg);
+  color: var(--fit-fg);
+  font-weight: var(--w-heavy);
+}
+
+.tag--l {
+  padding: 5px 10px;
+  border-radius: var(--r-s);
+  font-size: var(--fs-s);
+}
+
+.seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: var(--paper-3);
+}
+
+.seg > button {
+  position: relative;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+}
+
+/* the segments are 38px tall inside a 3px rim: the touch area takes the rim too, 44px in all */
+.seg > button::after {
+  content: "";
+  position: absolute;
+  inset: -3px 0;
+}
+
+.seg > button[aria-pressed="true"] {
+  background: var(--select-bg);
+  color: var(--select-fg);
+}
+
+.card {
+  padding: 12px;
+  border-radius: var(--r-l);
+  background: var(--card-bg);
+  box-shadow: var(--card-ring);
+}
+
+.card--line {
+  background: var(--paper);
+  box-shadow: var(--ring-line);
+}
+
+.avatar {
+  flex: none;
+  display: inline-flex;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--paper-3);
+  box-shadow: var(--ring-paper);
+}
+
+.avatar > svg {
+  width: 100%;
+  height: 100%;
+}
+
+.muted {
+  color: var(--ink-2);
+}
+
+.small {
+  font-size: var(--fs-s);
+}
+
+.tiny {
+  font-size: var(--fs-xs);
+}
+
+.strong {
+  font-weight: var(--w-heavy);
+}
+
+.title-xl {
+  font-size: var(--fs-2xl);
+  font-weight: var(--w-heavy);
+  line-height: 1.15;
+}
+
+.title-l {
+  font-size: var(--fs-xl);
+  font-weight: var(--w-heavy);
+  line-height: 1.2;
+}
+
+.title-m {
+  font-size: var(--fs-l);
+  font-weight: var(--w-heavy);
+  line-height: 1.25;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.stack--s {
+  gap: 6px;
+}
+
+.stack--l {
+  gap: 20px;
+}
+
+.cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cluster--between {
+  justify-content: space-between;
+}
+
+.cluster--nowrap {
+  flex-wrap: nowrap;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.truncate {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.field {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: var(--paper-3);
+}
+
+/* the browser's own placeholder grey is under 4.5:1 on --paper-3; the theme's third ink is above it in every look */
+.field::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+textarea.field {
+  padding: 12px 14px;
+  min-height: 96px;
+  resize: vertical;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--line);
+  transition: background var(--t-fast) linear;
+}
+
+/* the switch is 32px tall: its touch area reaches 6px above and below, 44px in all */
+.switch::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: var(--shadow-knob);
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.switch[aria-checked="true"] {
+  background: var(--ink);
+}
+
+.switch[aria-checked="true"]::after {
+  transform: translateX(20px);
+}
+
+.note {
+  padding: 10px 12px;
+  border-radius: var(--r-m);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  text-wrap: pretty; /* no single word left alone on the last line */
+}
+
+.note--sample {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 12px;
+}
+
+.section-title {
+  font-size: var(--fs-l);
+  font-weight: var(--w-heavy);
+  margin: 22px 0 10px;
+}
+
+.empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--ink-2);
+}
+
+/* the line index.html shows in the list while the data loads; the list replaces it */
+.boot-note {
+  padding: 20px 4px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+/* ---------- overlays ---------- */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.overlay__scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: var(--scrim);
+  animation: fade-in var(--t-sheet) var(--ease);
+}
+
+.overlay__card {
+  position: relative;
+  width: 100%;
+  max-height: calc(100% - env(safe-area-inset-top, 0px) - 28px);
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  box-shadow: var(--shadow-sheet);
+  animation: rise-in var(--t-sheet) var(--ease);
+}
+
+.overlay--full .overlay__card {
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+}
+
+.overlay__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 12px 8px 18px;
+}
+
+.overlay__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 18px 18px;
+}
+
+.overlay__foot {
+  flex: none;
+  padding: 12px 18px calc(env(safe-area-inset-bottom, 0px) + 14px);
+  border-top: 1px solid var(--line);
+}
+
+.toast {
+  position: absolute;
+  z-index: 80;
+  left: 50%;
+  bottom: calc(var(--dock-h) + var(--dock-gap) + 44px);
+  transform: translate(-50%, 12px);
+  width: max-content; /* at left: 50% the box would otherwise shrink to half the panel and wrap short messages */
+  max-width: min(340px, calc(100% - 32px));
+  padding: 10px 16px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast) linear, transform var(--t-fast) var(--ease);
+}
+
+.toast.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@keyframes pop {
+  0% {
+    transform: scale(0.86);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+@media (min-width: 811px), (min-width: 600px) and (max-height: 559.98px) {
+  .overlay {
+    align-items: center;
+    padding: 24px;
+  }
+
+  .overlay__card {
+    width: min(480px, 100%);
+    max-height: min(760px, 100%);
+    border-radius: var(--r-xl);
+    box-shadow: var(--shadow-2);
+  }
+
+  .overlay--wide .overlay__card {
+    width: min(1100px, 100%);
+    height: min(760px, 100%);
+  }
+
+  .overlay--full .overlay__card {
+    width: min(1100px, 100%);
+    height: min(760px, 100%);
+    border-radius: var(--r-xl);
+  }
+
+  .toast {
+    left: calc(var(--side-w) / 2 + 16px);
+    bottom: 110px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* the 数据 switch of 我的 */
+.me-data > button {
+  min-height: 44px;
+}

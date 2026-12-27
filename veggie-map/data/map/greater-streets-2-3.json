@@ -1,0 +1,6 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","properties":{"c":3,"nm":"Rue Marcel Paul"},"geometry":{"type":"LineString","coordinates":[[2.30577,48.89512],[2.30493,48.89575],[2.30499,48.89599]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue Pablo Neruda"},"geometry":{"type":"LineString","coordinates":[[2.30066,48.8927],[2.3011,48.89293],[2.30114,48.89301]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue Pablo Neruda"},"geometry":{"type":"LineString","coordinates":[[2.30018,48.89397],[2.30023,48.89392],[2.30052,48.89393],[2.30128,48.89327],[2.30114,48.89301],[2.30058,48.89273]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue Pablo Neruda"},"geometry":{"type":"LineString","coordinates":[[2.30053,48.89412],[2.30018,48.89397]]}}
+]}

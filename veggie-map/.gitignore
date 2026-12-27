@@ -1,0 +1,10 @@
+.taste-skill/
+__pycache__/
+*.pyc
+dev/shots/
+# Release build output (hostable site + APK web assets) — never committed; rebuild with tools/release.
+/dist/
+# Private build artifacts: source maps and the staging tree used during the build.
+/dist-private/
+# Dev-only release tooling dependencies, installed locally in tools/release.
+/tools/release/node_modules/

@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veggie map: soft-solid avatar test</title>
+<link rel="stylesheet" href="../css/theme.css">
+<link rel="stylesheet" href="../css/app.css">
+<style>
+  /*
+    Layout of this development page only. The avatars take nothing from here except the --avatar-solid
+    switch on the wrappers (the flat looks set it to none) and the contact shadows under the bare figures,
+    which on the map are drawn by the map module, not by avatars.js.
+  */
+  html,
+  body {
+    height: auto;
+  }
+
+  body {
+    margin: 0;
+    padding: 24px 28px 64px;
+    background: #ffffff;
+    color: #10231a;
+    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  }
+
+  h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+  }
+
+  h2 {
+    margin: 36px 0 6px;
+    font-size: 16px;
+  }
+
+  h3 {
+    margin: 18px 0 8px;
+    font-size: 13px;
+  }
+
+  p {
+    max-width: 78em;
+    margin: 0 0 6px;
+    color: #3f5248;
+  }
+
+  code {
+    font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  /* the switch: the fresh look sets --avatar-solid: inline in theme.css, the clean and sticker looks set none */
+  .look-flat {
+    --avatar-solid: none;
+  }
+
+  /* as if no look were loaded at all: the token is missing, the avatars must fall back to flat */
+  .look-missing {
+    --avatar-solid: initial;
+  }
+
+  .status {
+    margin: 10px 0 0;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: #f3fbf6;
+    font: 12px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    white-space: pre-wrap;
+  }
+
+  .head,
+  .row {
+    display: grid;
+    grid-template-columns: 74px 96px 96px 196px 168px 168px;
+    gap: 14px;
+    align-items: end;
+  }
+
+  .head {
+    margin-bottom: 4px;
+    color: #5a6c62;
+    font-size: 11px;
+    align-items: start;
+  }
+
+  .row {
+    padding: 8px 0;
+    border-top: 1px solid #e2f1e8;
+  }
+
+  .name {
+    align-self: center;
+    font-weight: 700;
+  }
+
+  .name small {
+    display: block;
+    color: #5a6c62;
+    font-weight: 500;
+  }
+
+  .sizes {
+    display: flex;
+    gap: 12px;
+    align-items: flex-end;
+  }
+
+  /* a stretch of map: the fresh look's land colour */
+  .ground {
+    display: flex;
+    gap: 14px;
+    align-items: flex-end;
+    padding: 10px 14px 12px;
+    border-radius: 14px;
+    background: #f2f9ee;
+  }
+
+  /* the twelve standing in a row, which wraps when the page is narrower than the row */
+  .lineup {
+    width: max-content;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .ground--white {
+    background: #ffffff;
+    box-shadow: inset 0 0 0 1px #e2f1e8;
+  }
+
+  /* one bare figure with the contact shadow the page draws under its foot (avatarFoot() tells where) */
+  .stand {
+    position: relative;
+    flex: none;
+    width: var(--size);
+    height: var(--size);
+  }
+
+  .stand::before {
+    content: "";
+    position: absolute;
+    left: calc(var(--foot-x) * 100%);
+    top: calc(var(--foot-y) * 100%);
+    width: calc(var(--foot-w) * 100% + 6px);
+    height: max(5px, calc(var(--size) * 0.13));
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(16, 35, 26, 0.26), rgba(16, 35, 26, 0.12) 55%, rgba(16, 35, 26, 0));
+  }
+
+  .stand > svg {
+    position: relative;
+  }
+
+  .looks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .look {
+    padding: 12px 14px 14px;
+    border-radius: 14px;
+    box-shadow: inset 0 0 0 1px #e2f1e8;
+  }
+
+  .look h3 {
+    margin-top: 0;
+  }
+
+  .strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: flex-end;
+    margin-bottom: 10px;
+  }
+</style>
+</head>
+<body>
+<h1>Soft-solid vegetable avatars</h1>
+<p>Rendered from <code>js/avatars.js</code> with <code>css/theme.css</code> and <code>css/app.css</code>. Development page, not part of the app. The shading layer of every avatar is <code>&lt;g class="av__solid" style="display:var(--avatar-solid,none)"&gt;</code>: the fresh look sets the token to <code>inline</code>, the clean and sticker looks set it to <code>none</code>, and without the token the layer stays hidden.</p>
+<div class="status" id="status">loading...</div>
+
+<h2>1. Fresh look, every character</h2>
+<p>Flat (token set to none) next to solid at 96 px, the solid version at 64, 40, 32 and 24 px, then the bare variant <code>avatar(kind, bg, size, { bare: true })</code> at 64 and 40 px standing on a stretch of map (#f2f9ee) and on white. The contact shadows are drawn by this page's CSS at <code>avatarFoot(kind)</code>. Bare figures are framed tightly (76 viewBox units instead of 96, every figure's lowest point on the same ground line), so at the same size they look about 1.26 times bigger than inside the disc.</p>
+<p>One light for every part, from the upper left as on the pins: turned parts (lemon, pea pod, eggplant, the radish and carrot leaves) are lit like upright ones, tall parts take the light a little more from the side, the broccoli crown and the radish with its white tip each share one light, and the stems under the mushroom cap and the broccoli crown are lit on the part that shows.</p>
+<div class="head"><span></span><span>flat 96</span><span>solid 96</span><span>solid 64 · 40 · 32 · 24</span><span>bare 64 · 40 on map</span><span>bare 64 · 40 on white</span></div>
+<div id="rows"></div>
+
+<h3>All twelve standing on the map, 96, 64 and 40 px</h3>
+<div class="ground lineup" id="lineup-map-96"></div>
+<div class="ground lineup" id="lineup-map-64" style="margin-top: 10px"></div>
+<div class="ground lineup" id="lineup-map-40" style="margin-top: 10px"></div>
+<h3>The same on white</h3>
+<div class="ground ground--white lineup" id="lineup-white-64"></div>
+<div class="ground ground--white lineup" id="lineup-white-40" style="margin-top: 10px"></div>
+
+<h2>2. Under each look</h2>
+<p>The same avatars inside wrappers that set the token the way each look does. Clean, sticker and the missing token must all show the original flat artwork.</p>
+<div class="looks" id="looks"></div>
+
+<script type="module">
+  import { AVATAR_KINDS, avatar, avatarFoot, avatarDefs } from '../js/avatars.js';
+
+  /**
+   * One look shown in section 2.
+   * @typedef {Object} Look
+   * @property {string} label Name of the look.
+   * @property {string} cls Wrapper class that sets the token the way the look does; empty for the fresh look as theme.css sets it.
+   * @property {string} token What the token is under this look.
+   */
+
+  /**
+   * Looks shown in section 2.
+   * @type {Look[]}
+   */
+  const LOOKS = [
+    { label: '清新绿 fresh (default)', cls: '', token: '--avatar-solid: inline (css/theme.css)' },
+    { label: '简洁 clean', cls: 'look-flat', token: '--avatar-solid: none (css/themes/clean.css)' },
+    { label: '贴纸 sticker', cls: 'look-flat', token: '--avatar-solid: none (css/themes/sticker.css)' },
+    { label: 'no look loaded', cls: 'look-missing', token: '--avatar-solid missing (initial)' },
+  ];
+
+  /** @type {Record<string, string>} */
+  const NAMES_ZH = {
+    tomato: '番茄', avocado: '牛油果', carrot: '胡萝卜', eggplant: '茄子', broccoli: '西兰花', mushroom: '蘑菇',
+    pepper: '甜椒', lemon: '柠檬', radish: '萝卜', pea: '豌豆', corn: '玉米', peach: '桃子',
+  };
+
+  /**
+   * Wraps a bare figure in a box that draws its contact shadow where avatarFoot() says the figure meets the ground.
+   * @param {string} kind Character id.
+   * @param {number} size Size in pixels.
+   * @returns {string} Markup of the standing figure.
+   */
+  function standing(kind, size) {
+    /** @type {{x: number, y: number, w: number}} */
+    const foot = avatarFoot(kind);
+    return `<span class="stand" style="--size:${size}px;--foot-x:${foot.x};--foot-y:${foot.y};--foot-w:${foot.w}">${avatar(kind, 0, size, { bare: true })}</span>`;
+  }
+
+  /**
+   * Builds the section 1 row of one character.
+   * @param {string} kind Character id.
+   * @param {number} index Position in AVATAR_KINDS, also used as the background index.
+   * @returns {string} Markup of the row.
+   */
+  function row(kind, index) {
+    /** @type {string} */
+    const sizes = [64, 40, 32, 24].map((size) => avatar(kind, index, size)).join('');
+    return `<div class="row">
+      <span class="name">${kind}<small>${NAMES_ZH[kind]}</small></span>
+      <span class="look-flat">${avatar(kind, index, 96)}</span>
+      <span>${avatar(kind, index, 96)}</span>
+      <span class="sizes">${sizes}</span>
+      <span class="ground">${standing(kind, 64)}${standing(kind, 40)}</span>
+      <span class="ground ground--white">${standing(kind, 64)}${standing(kind, 40)}</span>
+    </div>`;
+  }
+
+  /**
+   * Builds one look panel of section 2.
+   * @param {Look} look The look to imitate.
+   * @returns {string} Markup of the panel.
+   */
+  function lookPanel(look) {
+    /** @type {string} */
+    const discs = AVATAR_KINDS.map((kind, i) => avatar(kind, i, 40)).join('');
+    /** @type {string} */
+    const small = AVATAR_KINDS.map((kind, i) => avatar(kind, i, 24)).join('');
+    /** @type {string} */
+    const bare = AVATAR_KINDS.map((kind) => standing(kind, 40)).join('');
+    return `<section class="look ${look.cls}">
+      <h3>${look.label} <code>${look.token}</code></h3>
+      <div class="strip">${discs}</div>
+      <div class="strip">${small}</div>
+      <div class="ground strip">${bare}</div>
+    </section>`;
+  }
+
+  /**
+   * Find an element of this page by id.
+   * @param {string} id The element id.
+   * @returns {HTMLElement} The element.
+   * @throws {Error} When the page has no such element.
+   */
+  function byId(id) {
+    /** @type {HTMLElement | null} */
+    const found = document.getElementById(id);
+    if (!found) throw new Error(`avatars-test.html: no element #${id}`);
+    return found;
+  }
+
+  /** @type {Array<[string, number]>} */
+  const lineups = [['lineup-map-96', 96], ['lineup-map-64', 64], ['lineup-map-40', 40], ['lineup-white-64', 64], ['lineup-white-40', 40]];
+  byId('rows').innerHTML = AVATAR_KINDS.map(row).join('');
+  for (const [id, size] of lineups) {
+    byId(id).innerHTML = AVATAR_KINDS.map((kind) => standing(kind, size)).join('');
+  }
+  byId('looks').innerHTML = LOOKS.map(lookPanel).join('');
+
+  /** @type {string[]} */
+  const ids = [...document.querySelectorAll('[id]')].map((el) => el.id);
+  /** @type {string[]} */
+  const repeated = ids.filter((id, i) => ids.indexOf(id) !== i);
+  /** @type {TextEncoder} */
+  const utf8 = new TextEncoder();
+  byId('status').textContent = [
+    `avatars on this page: ${document.querySelectorAll('svg.av').length}`,
+    `one tomato, avatar('tomato', 0, 40): ${utf8.encode(avatar('tomato', 0, 40)).length} bytes; bare: ${utf8.encode(avatar('tomato', 0, 40, { bare: true })).length} bytes`,
+    `shared definitions block (in the document once): ${utf8.encode(avatarDefs()).length} bytes, ${(avatarDefs().match(/<radialGradient/g) || []).length} gradients`,
+    `ids in the document: ${ids.length}, repeated: ${repeated.length ? repeated.join(', ') : 'none'}`,
+  ].join('\n');
+  requestAnimationFrame(() => requestAnimationFrame(() => { document.body.dataset.ready = '1'; }));
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","properties":{"c":3,"nm":""},"geometry":{"type":"LineString","coordinates":[[2.53676,49.00405],[2.53669,49.00451],[2.53645,49.0047],[2.53617,49.00477],[2.5358,49.00473],[2.53541,49.00456],[2.5351,49.00453]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Route du Noyer au Chat"},"geometry":{"type":"LineString","coordinates":[[2.53677,49.00401],[2.53676,49.00405]]}}
+]}

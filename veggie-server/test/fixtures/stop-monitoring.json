@@ -1,0 +1,91 @@
+{
+  "Siri": {
+    "ServiceDelivery": {
+      "ResponseTimestamp": "2027-01-19T08:00:05.120Z",
+      "ProducerRef": "IVTR_HET",
+      "ResponseMessageIdentifier": "SAMPLE:ResponseMessage::0001:LOC",
+      "StopMonitoringDelivery": [
+        {
+          "ResponseTimestamp": "2027-01-19T08:00:05.120Z",
+          "Version": "2.0",
+          "Status": "true",
+          "MonitoringRef": [{ "value": "STIF:StopArea:SP:00000:" }],
+          "MonitoredStopVisit": [
+            {
+              "RecordedAtTime": "2027-01-19T07:59:50.000Z",
+              "ItemIdentifier": "SAMPLE:Item::0001:LOC",
+              "MonitoringRef": { "value": "STIF:StopPoint:Q:00001:" },
+              "MonitoredVehicleJourney": {
+                "LineRef": { "value": "STIF:Line::C00000:" },
+                "OperatorRef": { "value": "SAMPLE.OPERATOR" },
+                "FramedVehicleJourneyRef": { "DataFrameRef": { "value": "any" }, "DatedVehicleJourneyRef": "SAMPLE:VehicleJourney::0001:LOC" },
+                "DirectionName": [{ "value": "Direction A" }],
+                "DestinationRef": { "value": "STIF:StopPoint:Q:00009:" },
+                "DestinationName": [{ "value": "Terminus A" }],
+                "JourneyNote": [],
+                "MonitoredCall": {
+                  "StopPointName": [{ "value": "Sample Stop" }],
+                  "VehicleAtStop": false,
+                  "DestinationDisplay": [{ "value": "Terminus A" }],
+                  "AimedDepartureTime": "2027-01-19T08:04:00.000Z",
+                  "ExpectedDepartureTime": "2027-01-19T08:06:00.000Z",
+                  "DepartureStatus": "delayed"
+                }
+              }
+            },
+            {
+              "RecordedAtTime": "2027-01-19T07:59:50.000Z",
+              "ItemIdentifier": "SAMPLE:Item::0002:LOC",
+              "MonitoringRef": { "value": "STIF:StopPoint:Q:00002:" },
+              "MonitoredVehicleJourney": {
+                "LineRef": { "value": "STIF:Line::C00000:" },
+                "DirectionName": [{ "value": "Direction B" }],
+                "DestinationName": [{ "value": "Terminus B" }],
+                "MonitoredCall": {
+                  "StopPointName": [{ "value": "Sample Stop" }],
+                  "VehicleAtStop": true,
+                  "ExpectedArrivalTime": "2027-01-19T08:01:00.000Z",
+                  "ExpectedDepartureTime": "2027-01-19T08:01:30.000Z",
+                  "DepartureStatus": "onTime"
+                }
+              }
+            },
+            {
+              "RecordedAtTime": "2027-01-19T07:59:50.000Z",
+              "ItemIdentifier": "SAMPLE:Item::0003:LOC",
+              "MonitoredVehicleJourney": {
+                "LineRef": { "value": "STIF:Line::C99999:" },
+                "DestinationName": [{ "value": "Terminus C" }],
+                "MonitoredCall": {
+                  "ExpectedArrivalTime": "2027-01-19T08:12:00.000Z",
+                  "ArrivalStatus": "onTime"
+                }
+              }
+            },
+            {
+              "RecordedAtTime": "2027-01-19T07:59:50.000Z",
+              "ItemIdentifier": "SAMPLE:Item::0004:LOC",
+              "MonitoredVehicleJourney": {
+                "LineRef": { "value": "STIF:Line::C00000:" },
+                "DestinationName": [{ "value": "Already gone" }],
+                "MonitoredCall": {
+                  "ExpectedDepartureTime": "2027-01-19T07:55:00.000Z",
+                  "DepartureStatus": "onTime"
+                }
+              }
+            },
+            {
+              "RecordedAtTime": "2027-01-19T07:59:50.000Z",
+              "ItemIdentifier": "SAMPLE:Item::0005:LOC",
+              "MonitoredVehicleJourney": {
+                "LineRef": { "value": "STIF:Line::C00000:" },
+                "DestinationName": [{ "value": "No time given" }],
+                "MonitoredCall": { "DepartureStatus": "cancelled" }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

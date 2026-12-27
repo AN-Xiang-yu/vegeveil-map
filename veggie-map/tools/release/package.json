@@ -1,0 +1,13 @@
+{
+  "name": "veggie-map-release",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Dev-only release build for veggie-map: bundle, minify, obfuscate core modules.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "javascript-obfuscator": "5.12.3"
+  }
+}

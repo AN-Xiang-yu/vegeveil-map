@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN" data-look="jelly">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title data-i18n="page.title">素食地图 · 大巴黎站（可点的原型）</title>
+<meta name="claude:search" content="素食地图大巴黎站的可点原型：以地图为首页，按自己的饮食和忌口找大巴黎（巴黎和近郊三个省）真实的素食店和有素食选项的餐厅，只显示店家自己的真实信息，没有示例评价、星级或虚构的订位。默认外观“果冻跳跳”：白底配清新的绿色，地图微微向远处倾斜，图钉是半透明的绿色果冻小圆顶；底部白色悬浮导航条有地图、我的两个按钮，中间是一个透明果冻圆顶的“忌口卡”按键；店铺页的“给店员看”按钮和列表标题里的饮食文字会打开给店员看的法语和英语忌口卡；另有“清新绿”（圆润的小立体）、“简洁”和“贴纸”三套外观可换。类似 HappyCow 这类素食地图应用。">
+<meta name="description" data-i18n-attr="content:page.description" content="素食地图大巴黎站（巴黎和近郊三个省）的可交互原型：按你的饮食和忌口找真实的素食店和有素食选项的餐厅，只显示店家自己的真实信息。">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="css/font.css">
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/themes/jelly.css" id="look-sheet">
+<script>
+/* Put on the saved look before the first paint, so a returning visitor does not see the default look flash first.
+   The ids and files repeat LOOKS in js/shell.js; js/shell.js takes over once the app starts. */
+/**
+ * Read the look saved on this device and make the page wear it now: set data-look and swap or drop the look sheet.
+ * @returns {void}
+ */
+function wearSavedLook() {
+  /** @type {Record<string, string>} */
+  var sheets = { jelly: 'css/themes/jelly.css', fresh: '', clean: 'css/themes/clean.css', sticker: 'css/themes/sticker.css' };
+  /** @type {string} */
+  var id = '';
+  try {
+    id = String((JSON.parse(localStorage.getItem('veggie-map:v1') || '{}') || {}).look || '');
+  } catch (error) {
+    return;
+  }
+  if (!Object.prototype.hasOwnProperty.call(sheets, id) || id === 'jelly') return;
+  /** @type {HTMLLinkElement | null} */
+  var link = /** @type {HTMLLinkElement | null} */ (document.getElementById('look-sheet'));
+  document.documentElement.setAttribute('data-look', id);
+  if (!link) return;
+  if (sheets[id]) link.setAttribute('href', sheets[id]);
+  else link.remove();
+}
+wearSavedLook();
+/**
+ * Set the lang attribute of the page to the language it will speak (js/i18n.js decides the same way and takes over):
+ * the address's ?lang=, then the choice saved on this device, then the browser's language.
+ * @returns {void}
+ */
+function markSavedLang() {
+  /** @type {Record<string, string>} */
+  var tags = { zh: 'zh-CN', fr: 'fr-FR', en: 'en-GB' };
+  /** @type {string} */
+  var code = '';
+  try {
+    code = String(new URL(window.location.href).searchParams.get('lang') || '');
+    if (!tags[code]) code = String((JSON.parse(localStorage.getItem('veggie-map:v1') || '{}') || {}).lang || '');
+  } catch (error) {
+    code = '';
+  }
+  if (!tags[code]) {
+    /** @type {string} */
+    var browser = String(navigator.language || '').toLowerCase();
+    code = browser.indexOf('fr') === 0 ? 'fr' : browser.indexOf('zh') === 0 ? 'zh' : 'en';
+  }
+  document.documentElement.setAttribute('lang', tags[code]);
+}
+markSavedLang();
+</script>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/map.css">
+<link rel="stylesheet" href="css/list.css">
+<link rel="stylesheet" href="css/venue.css">
+<link rel="stylesheet" href="css/trust.css">
+<link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/fresh.css">
+<link rel="stylesheet" href="css/profile.css">
+<link rel="stylesheet" href="css/me.css">
+<link rel="stylesheet" href="css/storefront.css">
+</head>
+<body>
+<a class="skip" href="#panel" data-i18n="a11y.skip">跳到主要内容</a>
+<div class="app" id="app" data-tab="map" data-sheet="half">
+  <div class="side">
+    <header class="topbar" id="topbar"></header>
+    <nav class="dock" id="dock" aria-label="主导航" data-i18n-attr="aria-label:a11y.mainNav"></nav>
+    <main class="panel" id="panel" tabindex="-1">
+      <button class="panel__grab" id="panel-grab" type="button" aria-label="列表在半屏，点按铺满屏幕" data-i18n-attr="aria-label:sheet.half"><span class="grabber"></span></button>
+      <div class="panel__body" id="panel-body">
+        <section class="view" id="view-list" data-view="list" aria-label="结果列表" data-i18n-attr="aria-label:a11y.results"><p class="boot-note" data-boot-note data-i18n="boot.loading">正在载入店铺数据……</p></section>
+        <section class="view" id="view-venue" data-view="venue" aria-label="餐厅详情" data-i18n-attr="aria-label:a11y.venue" hidden></section>
+        <section class="view" id="view-me" data-view="me" aria-label="我的" data-i18n-attr="aria-label:tab.me" hidden></section>
+      </div>
+    </main>
+  </div>
+  <div class="stage">
+    <div class="map" id="map"></div>
+    <div class="map-tools" id="map-tools"></div>
+    <p class="scope" id="scope"></p>
+  </div>
+  <div id="overlays"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script src="vendor/maplibre-gl.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

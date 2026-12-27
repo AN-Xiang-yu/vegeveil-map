@@ -1,0 +1,925 @@
+/*
+  The map: venue pins and their small dots, the name tag of the selected venue,
+  the "me" marker (only once the user shared a position), the fallback message. Colours, sizes, shapes, shading
+  and timing come from the theme tokens, so the markers follow whichever look is active.
+
+  Every marker stands on its spot: js/map.js anchors it at the bottom middle and keeps it upright when the map
+  leans or turns. Under each one lies a soft contact shadow (--pin-ground, --pin-ground-blur). The looks decide
+  how solid things look (--pin-face-*, --pin-inset) and how far a selected pin rises (--pin-lift); the flat
+  looks set flat faces and no inner shading, so they stay flat.
+*/
+.map {
+  /* local values that have no theme token; derived from tokens where a token exists */
+  --map-hit: 44px; /* touch target of every marker button */
+  --map-hit-fine: 26px; /* hit area of a dot for mouse and pen, so dots do not swallow clicks on the map */
+  --map-dot-hit: var(--map-hit);
+  --map-dot: 12px; /* visible size of a pin shown as a dot */
+  /* an ink-tinted edge: at 55% ink it stands out from land, roads and parks by at least 3:1 in every look */
+  --map-dot-edge: 2px solid color-mix(in srgb, var(--ink) 55%, var(--map-land));
+  --map-dot-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 30%, transparent);
+  --map-hover-scale: 1.2; /* a pin highlighted from the list: clearly larger than its neighbours */
+  --map-ring: 0 0 0 3px var(--ink); /* ink ring of a marked pin (a list's places framed together) */
+  --map-pick: var(--pin-selected-ring); /* the ring of the selected pin: the look decides (an ink ring, or a soft rim in jelly) */
+  --map-ring-soft: 0 0 0 2px var(--paper), 0 0 0 4px color-mix(in srgb, var(--ink) 55%, transparent); /* a hovered pin */
+  --map-rest-opacity: 0.4; /* the other pins while a list's places are framed */
+  --map-ring-options: 0 0 0 2px var(--paper), 0 0 0 5px var(--ink);
+  --map-tag-gap: 8px; /* between the spot of the selected pin and its name tag */
+  --map-label-size: max(0.75rem, var(--fs-xs));
+  --map-foot: calc(var(--pin-size) * 0.1); /* gap between the spot on the ground and the bottom of a standing marker */
+  --map-ground-w: calc(var(--pin-size) * 0.8); /* contact shadow under a pin */
+  --map-ground-h: calc(var(--pin-size) * 0.26);
+  --map-ground-up: 0.7; /* the shadow of a raised pin: smaller and lighter */
+  --map-grow: 1.4; /* selected pin size over pin size; js/map.js sets the exact ratio of the look */
+  --map-squash: 1; /* how round a ring on the ground looks: cos(pitch), kept up to date by js/map.js */
+  --map-me-halo: color-mix(in srgb, var(--accent) 26%, transparent);
+  --map-me-halo-size: calc(var(--pin-size) * 1.7);
+  --map-me-figure: calc(var(--pin-size) * 1.25); /* the standing vegetable figure of a leaning look */
+  --map-pulse-time: 1600ms;
+  --map-pulses: 3; /* how often the ring around "me" pulses after the map appears and after "回到我的位置" */
+  --map-drop-time: 180ms; /* one pin dropping in on first load */
+  --map-canvas-focus: 3px solid var(--ink);
+  /* the hop arc of a look that sets --map-hop (果冻跳跳): dots in the readable green on a paper halo, soft ground shadows */
+  --map-hop-ink: var(--accent-text);
+  --map-hop-halo: color-mix(in srgb, var(--paper) 85%, transparent);
+  --map-hop-shadow: var(--map-hop-ink); /* the landings, tinted like the dots; each one lighter (see .map-hop__shadow) */
+  --map-hop-time: 420ms; /* the arc drawing itself from 我 to the venue */
+  --map-land-wait: calc(var(--map-hop, 0) * var(--map-hop-time) * 0.8); /* the pin lands as the dots reach it */
+  --map-caustic: color-mix(in srgb, var(--paper) 95%, transparent); /* the light spot inside a jelly pin's shadow */
+
+  /* the markers' own stacking order stays inside the map, below the bars, the sheet and the buttons */
+  isolation: isolate;
+}
+
+@media (pointer: fine) {
+  .map {
+    --map-dot-hit: var(--map-hit-fine);
+  }
+}
+
+/* keyboard focus on the map itself: an inner line, because the canvas fills the whole stage */
+.map .maplibregl-canvas:focus-visible {
+  box-shadow: none;
+  outline: var(--map-canvas-focus);
+  outline-offset: -3px;
+}
+
+/* measuring element used by js/map.js to read the pin sizes, the lift and the foot of the active look */
+.map-probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--pin-size);
+  height: var(--pin-size-selected);
+  margin: var(--pin-lift) 0 0 var(--map-foot);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ---------- venue pins ---------- */
+
+.map-pin {
+  z-index: 3;
+  width: var(--map-hit);
+  height: max(var(--map-hit), calc(var(--pin-size) + var(--map-foot)));
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font);
+  color: var(--ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.map-pin--vegan {
+  --map-fill: var(--pin-vegan);
+  --map-puck: var(--pin-face-vegan, var(--pin-vegan));
+  --map-ink: var(--pin-vegan-ink);
+  --map-shape: var(--pin-vegan-radius);
+  --map-edge: var(--pin-border);
+  --map-dot-line: var(--map-dot-edge);
+}
+
+.map-pin--vegetarian {
+  --map-fill: var(--pin-vegetarian);
+  --map-puck: var(--pin-face-vegetarian, var(--pin-vegetarian));
+  --map-ink: var(--pin-vegetarian-ink);
+  --map-shape: var(--pin-vegetarian-radius);
+  --map-edge: var(--pin-border);
+  --map-dot-line: var(--map-dot-edge);
+}
+
+.map-pin--options {
+  --map-fill: var(--pin-options);
+  --map-puck: var(--pin-face-options, var(--pin-options));
+  --map-ink: var(--pin-options-ink);
+  --map-shape: var(--pin-options-radius);
+  --map-edge: var(--pin-options-border);
+  --map-dot-line: 2px solid var(--pin-options-ink);
+  --map-ring: var(--map-ring-options);
+  --map-pick: var(--pin-selected-ring-options);
+}
+
+/* no dish fits the user's diet: grey, whatever the kind */
+.map-pin.is-nomatch {
+  --map-fill: var(--map-nomatch);
+  --map-puck: var(--map-nomatch);
+  --map-ink: var(--ink);
+  --map-edge: var(--pin-border);
+  --map-dot-line: var(--map-dot-edge);
+  --map-ring: 0 0 0 3px var(--ink);
+  --map-pick: var(--pin-selected-ring);
+}
+
+/* the contact shadow, flat on the ground around the spot */
+.map-pin__ground {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: var(--map-ground-w);
+  height: var(--map-ground-h);
+  translate: -50% 50%;
+  border-radius: 50%;
+  background: var(--pin-ground);
+  filter: blur(var(--pin-ground-blur));
+  pointer-events: none;
+  transition:
+    opacity var(--t-pop) var(--ease-spring),
+    scale var(--t-pop) var(--ease-spring);
+}
+
+/* jelly looks (--pin-caustic 1): the dome focuses the light into a bright spot inside its shadow, on the side away from
+   the light (upper left): a white core in a soft halo of the pin's own colour; 0 in the other looks */
+.map-pin__ground::after {
+  content: "";
+  position: absolute;
+  left: 44%;
+  top: 8%;
+  width: 52%;
+  height: 84%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #ffffff 0, var(--map-caustic) 26%, color-mix(in srgb, var(--map-fill) 85%, transparent) 50%, color-mix(in srgb, var(--map-fill) 35%, transparent) 74%, transparent 100%);
+  opacity: var(--pin-caustic, 0);
+}
+
+/* the standing part: grows from its foot when hovered or pressed, drops in on first load */
+.map-pin__in {
+  position: absolute;
+  left: 50%;
+  bottom: var(--map-foot);
+  width: 0;
+  height: 0;
+  transform-origin: 50% 100%;
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.map-pin__body {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--pin-size);
+  height: var(--pin-size);
+  translate: -50% 0;
+  transform-origin: 50% 100%;
+  border: var(--map-edge);
+  border-radius: var(--map-shape);
+  background: var(--map-puck);
+  color: var(--map-ink);
+  box-shadow: var(--pin-inset);
+  -webkit-backdrop-filter: var(--pin-glass, none);
+  backdrop-filter: var(--pin-glass, none);
+  font-size: calc(var(--pin-size) * 0.42);
+  font-weight: var(--w-heavy);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transition:
+    opacity var(--t-fast) var(--ease),
+    translate var(--t-pop) var(--ease-spring),
+    scale var(--t-pop) var(--ease-spring);
+}
+
+/* the small dot lies on the spot itself */
+.map-pin__dot {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  box-sizing: border-box;
+  width: var(--map-dot);
+  height: var(--map-dot);
+  translate: -50% 50%;
+  scale: 0.4;
+  border: var(--map-dot-line);
+  border-radius: var(--map-shape);
+  background: var(--map-fill);
+  box-shadow: var(--map-dot-shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--t-fast) var(--ease),
+    scale var(--t-pop) var(--ease-spring);
+}
+
+/* The small dot form of a pin is a jelly bead too: a soft mint body for places with options (no dark ring), a glossy
+   light on its upper left and a soft shadow under it, like the big jelly pins. */
+html[data-look="jelly"] .map-pin--options:not(.is-nomatch) {
+  --map-dot-line: 1.5px solid var(--map-dot-options-edge);
+}
+
+html[data-look="jelly"] .map-pin--options:not(.is-nomatch) .map-pin__dot {
+  background: var(--map-dot-options);
+}
+
+html[data-look="jelly"] .map-pin__dot {
+  background-image: radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.9) 0 18%, rgb(255 255 255 / 0) 42%);
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+/* a pin that would cover a more important one, or has nothing to offer, shows as a dot on its spot */
+.map-pin.is-dot {
+  z-index: 2;
+}
+
+.map-pin.is-dot .map-pin__body {
+  opacity: 0;
+  scale: 0.4;
+}
+
+.map-pin.is-dot .map-pin__ground {
+  opacity: 0;
+  scale: 0.4;
+}
+
+.map-pin.is-dot .map-pin__dot {
+  opacity: 1;
+  scale: 1;
+}
+
+/* a dot's button is small and centred on the spot, so it does not swallow drags and clicks on the map */
+.map-pin.is-dot:not(.is-hover) {
+  width: var(--map-dot-hit);
+  height: calc(var(--map-dot-hit) / 2);
+}
+
+.map-pin.is-dot:not(.is-hover)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: calc(var(--map-dot-hit) / -2);
+}
+
+.map-pin.is-dot:not(.is-hover) .map-pin__body {
+  pointer-events: none;
+}
+
+/* highlighted from the list (vm:hover) or under the mouse: larger, in full, on top, with a light ring and its name
+   tag, a softer version of the selected pin, so the row's place can be found on the map at a glance */
+.map-pin.is-hover {
+  z-index: 6;
+}
+
+.map-pin.is-hover .map-pin__in {
+  transform: scale(var(--map-hover-scale));
+}
+
+.map-pin.is-hover .map-pin__body,
+.map-pin.is-hover .map-pin__ground {
+  opacity: 1;
+  scale: 1;
+}
+
+.map-pin.is-hover:not(.is-selected) .map-pin__body {
+  box-shadow: var(--map-ring-soft), var(--pin-inset);
+}
+
+.map-pin.is-hover .map-pin__dot {
+  opacity: 0;
+}
+
+.map-pin.is-hover .map-pin__tag {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+/* framed by 在地图上看 on a list (vm:fit with ids): in full where there is room, with the ink ring, above the
+   other pins; a dot keeps the ring too, so the list's places are told apart by shape, not by colour. Meanwhile the
+   other pins are drawn as dots (js/map.js) and fade back, until the next selection, filter or fit */
+.map-pin.is-marked {
+  z-index: 5;
+}
+
+.map.has-marks .map-pin:not(.is-marked):not(.is-hover):not(.is-selected):not(:hover) {
+  opacity: var(--map-rest-opacity);
+}
+
+.map-pin.is-marked .map-pin__body {
+  box-shadow: var(--map-ring), var(--pin-inset);
+}
+
+.map-pin.is-marked .map-pin__dot {
+  box-shadow: var(--map-ring), var(--map-dot-shadow);
+}
+
+@media (hover: hover) {
+  .map-pin:hover {
+    z-index: 6;
+  }
+
+  .map-pin:hover .map-pin__in {
+    transform: scale(var(--map-hover-scale));
+  }
+
+  .map-pin:hover .map-pin__body,
+  .map-pin:hover .map-pin__ground {
+    opacity: 1;
+    scale: 1;
+  }
+
+  .map-pin:hover .map-pin__dot {
+    opacity: 0;
+  }
+
+  .map-pin:hover:not(.is-selected) .map-pin__body {
+    box-shadow: var(--map-ring-soft), var(--pin-inset);
+  }
+
+  .map-pin:hover .map-pin__tag {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition-delay: 0s;
+  }
+}
+
+.map-pin:active .map-pin__in {
+  transform: scale(var(--press-scale));
+}
+
+/* the selected venue: larger, the look's ring (--pin-selected-ring), name tag, above everything else; the body rises off its shadow */
+.map-pin.is-selected {
+  z-index: 7;
+}
+
+.map-pin.is-selected .map-pin__body {
+  translate: -50% calc(-1 * var(--pin-lift));
+  scale: var(--map-grow);
+  box-shadow: var(--map-pick), var(--pin-inset);
+  opacity: 1;
+}
+
+.map-pin.is-selected .map-pin__ground {
+  opacity: var(--map-ground-up);
+  scale: var(--map-ground-up);
+}
+
+/* a newly chosen pin lands from its hop with a short squash, and its shadow spreads as it touches down; the look sets
+   how long (--pin-land-time, 0ms in the looks without a hop: no movement at all). The landing waits until the dotted
+   arc has nearly reached the pin (--map-land-wait, 0 without a hop), holding the pose in the air until then. */
+.map-pin.is-selected .map-pin__body {
+  animation: map-land var(--pin-land-time, 0ms) var(--ease) var(--map-land-wait) both;
+}
+
+.map-pin.is-selected .map-pin__ground {
+  animation: map-land-ground var(--pin-land-time, 0ms) var(--ease) var(--map-land-wait) both;
+}
+
+@keyframes map-land {
+  0% {
+    transform: translateY(-22px) scale(0.88, 1.1);
+  }
+  42% {
+    transform: translateY(0) scale(1.2, 0.8);
+  }
+  68% {
+    transform: scale(0.95, 1.05);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes map-land-ground {
+  0% {
+    transform: scale(0.5);
+  }
+  42% {
+    transform: scale(1.25, 1.1);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.map-pin.is-selected .map-pin__dot {
+  opacity: 0;
+}
+
+.map-pin__tag {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + var(--map-tag-gap));
+  translate: -50% 0;
+  max-width: 220px;
+  padding: 4px 10px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition:
+    opacity var(--t-fast) var(--ease),
+    transform var(--t-pop) var(--ease-spring),
+    visibility 0s linear var(--t-fast);
+}
+
+.map-pin.is-selected .map-pin__tag {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+/* first load only: the pins in view drop in one after another (js/map.js sets the delay) */
+.map-pin.is-dropping .map-pin__in {
+  animation: map-drop var(--map-drop-time) var(--ease-spring) var(--map-drop-delay, 0ms) backwards;
+}
+
+@keyframes map-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.6);
+  }
+}
+
+/* the focus ring goes on the visible shape, not on the invisible 44px target */
+.map .map-pin:focus-visible {
+  box-shadow: none;
+}
+
+.map .map-pin:focus-visible .map-pin__body {
+  box-shadow: var(--focus), var(--pin-inset);
+}
+
+.map .map-pin:focus-visible .map-pin__dot {
+  box-shadow: var(--focus);
+}
+
+.map-me__face .av {
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- the user's own position ---------- */
+
+/* drawn over dots (its label may cover one where nothing else is free) and under pins, which make room for it */
+.map-me {
+  z-index: 3;
+  width: var(--pin-size);
+  height: calc(var(--pin-size) + var(--map-foot));
+  font-family: var(--font);
+  pointer-events: none;
+}
+
+/* the ring lies on the ground, so it looks oval when the map leans */
+.map-me__halo {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: var(--map-me-halo-size);
+  height: calc(var(--map-me-halo-size) * var(--map-squash));
+  translate: -50% 50%;
+  border-radius: 50%;
+  background: var(--map-me-halo);
+}
+
+/* a flat look shows the map from straight above: the ring goes round the avatar, as on a flat map */
+.map[data-tilt="false"] .map-me__halo {
+  bottom: calc(var(--map-foot) + var(--pin-size) / 2);
+}
+
+.map-me.is-pulsing .map-me__halo {
+  animation: map-pulse var(--map-pulse-time) var(--ease) var(--map-pulses);
+}
+
+@keyframes map-pulse {
+  50% {
+    opacity: 0.25;
+    transform: scale(1.35);
+  }
+}
+
+.map-me__ground {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: var(--map-ground-w);
+  height: var(--map-ground-h);
+  translate: -50% 50%;
+  border-radius: 50%;
+  background: var(--pin-ground);
+  filter: blur(var(--pin-ground-blur));
+}
+
+.map-me__face {
+  position: absolute;
+  left: 50%;
+  bottom: var(--map-foot);
+  box-sizing: border-box;
+  width: var(--pin-size);
+  height: var(--pin-size);
+  translate: -50% 0;
+  overflow: hidden;
+  border: var(--pin-border);
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+/* the look's shading over the round avatar (none in the flat looks) */
+.map-me__face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: var(--pin-inset);
+}
+
+/* in a leaning look the figure itself stands on the map, without its round background:
+   its lowest point (--map-me-sole of the box above the bottom edge, from js/avatars.js) touches the shadow */
+.map-me__figure {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--map-foot) / 2 - var(--map-me-figure) * var(--map-me-sole, 0));
+  width: var(--map-me-figure);
+  height: var(--map-me-figure);
+  translate: -50% 0;
+}
+
+.map-me__figure svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.map[data-tilt="true"] .map-me--bare .map-me__figure {
+  display: block;
+}
+
+.map[data-tilt="true"] .map-me--bare .map-me__face {
+  display: none;
+}
+
+.map[data-tilt="true"] .map-me--bare .map-me__ground {
+  width: max(var(--map-ground-h) * 1.6, var(--map-me-figure) * var(--map-me-shadow, 0.6));
+}
+
+.map-me__label {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + var(--map-me-halo-size) * var(--map-squash) / 2 + 2px);
+  translate: -50% 0;
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--map-dot-shadow);
+  font-size: var(--map-label-size);
+  font-weight: var(--w-strong);
+  line-height: 1.3;
+  white-space: nowrap;
+  transition:
+    opacity var(--t-fast) var(--ease),
+    visibility 0s linear 0s;
+}
+
+.map[data-tilt="false"] .map-me__label {
+  top: calc(100% - var(--map-foot) + 6px);
+}
+
+/* out at the whole-area zooms (data-far, below zoom 11 in js/map.js) the figure is drawn smaller, without its ring and
+   label: at that scale they would cover half of Paris (the marker keeps its spoken label) */
+.map[data-far="true"] .map-me__halo,
+.map[data-far="true"] .map-me__label {
+  display: none;
+}
+
+.map[data-far="true"] .map-me__face,
+.map[data-far="true"] .map-me__figure {
+  scale: 0.6;
+  transform-origin: 50% 100%;
+}
+
+/* pins and the name tag take the places under and over the marker: the label steps aside (the marker keeps its spoken label) */
+.map-me.is-label-hidden .map-me__label {
+  opacity: 0;
+  visibility: hidden;
+  transition-delay: 0s, var(--t-fast);
+}
+
+/* the place under the marker is taken (by a pin, a dot or a name tag): js/map.js moves the label above it */
+.map-me.is-label-up .map-me__label {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.map[data-tilt="true"] .map-me--bare.is-label-up .map-me__label {
+  bottom: calc(var(--map-foot) / 2 + var(--map-me-figure) + 4px);
+}
+
+/* beside the figure at its middle height (js/map.js placeMeLabel): when the places under and over it are taken, or
+   when the hop arc rises out of the figure and would run through a label over it */
+.map-me.is-label-right .map-me__label,
+.map-me.is-label-left .map-me__label {
+  top: auto;
+  bottom: calc(var(--map-foot) + var(--pin-size) * 0.5);
+  translate: 0 50%;
+}
+
+.map-me.is-label-right .map-me__label {
+  left: calc(50% + var(--pin-size) * 0.45 + 6px);
+}
+
+.map-me.is-label-left .map-me__label {
+  left: auto;
+  right: calc(50% + var(--pin-size) * 0.45 + 6px);
+}
+
+.map[data-tilt="true"] .map-me--bare.is-label-right .map-me__label,
+.map[data-tilt="true"] .map-me--bare.is-label-left .map-me__label {
+  bottom: calc(var(--map-foot) / 2 + var(--map-me-figure) * 0.5);
+}
+
+/* ---------- the hop arc (js/map-hop.js) ---------- */
+
+/* drawn inside the map under every marker; it never takes a tap or a drag */
+.map-hop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.map-hop__halo,
+.map-hop__dots {
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 0 10;
+}
+
+.map-hop__halo {
+  stroke: var(--map-hop-halo);
+  stroke-width: 8;
+}
+
+.map-hop__dots {
+  stroke: var(--map-hop-ink);
+  stroke-width: 4.5;
+}
+
+.map-hop__shadow {
+  fill: var(--map-hop-shadow);
+  opacity: 0.35;
+}
+
+.map-hop__shadow:nth-child(2) {
+  opacity: 0.25;
+}
+
+.map-hop__shadow:nth-child(3) {
+  opacity: 0.16;
+}
+
+/* when 我 is off the visible map the arc is a stub that starts at a small 我 badge; its arrow points the way home */
+.map-hop__disc {
+  fill: var(--paper);
+  stroke: var(--map-hop-ink);
+  stroke-width: 2;
+}
+
+.map-hop__pointer {
+  fill: var(--map-hop-ink);
+}
+
+.map-hop__word {
+  fill: var(--map-hop-ink);
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: var(--w-heavy);
+}
+
+/* the mask that draws the arc in, from 我 to the venue, while .is-new is on */
+.map-hop__reveal {
+  fill: none;
+  stroke: white; /* mask luminance (white = drawn), not a colour on screen */
+  stroke-width: 24;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 0;
+}
+
+.map-hop.is-new .map-hop__reveal {
+  animation: map-hop-draw var(--map-hop-time) var(--ease) both;
+}
+
+.map-hop.is-new .map-hop__shadow {
+  animation: map-hop-shadow var(--map-hop-time) var(--ease) both;
+  animation-delay: calc(var(--map-hop-i, 0) * var(--map-hop-time) / 4);
+}
+
+@keyframes map-hop-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes map-hop-shadow {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- texts around the map ---------- */
+
+/* the scope line (#scope, placed by css/app.css) on a soft backing, line by line: the map shows through a little */
+.map-scope-line {
+  --map-scope-back: color-mix(in srgb, var(--map-label-halo) 92%, transparent);
+  padding: 1px 6px;
+  border-radius: var(--r-s);
+  background: var(--map-scope-back);
+  line-height: 1.75;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* one line wherever it fits: the parts keep their size and never break inside; the place (the optional part) carries
+   its separator, is left out on phones and in the short side-card layout, and is cut short with an ellipsis when it
+   stands alone on a line. Where even the rest does not fit (the side card of a phone turned sideways) the parts wrap
+   whole onto a second line instead of being cut off */
+.map-scope-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.map-scope-part,
+.map-scope-sep {
+  flex: none;
+}
+
+.map-scope-sep {
+  padding: 0 0.3em;
+}
+
+.map-scope-part--place {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-scope-part--place .map-scope-sep {
+  display: inline-block;
+}
+
+/* phones: the line keeps the data, the time and the credit, without the place (where distances start from);
+   the plate around it gives the side padding. Below 390px the credit drops its lead words (店铺和地图, 地图) */
+/* the OpenStreetMap credit in full, and its short form for phones (the full credit is on every venue page) */
+.map-scope-short {
+  display: none;
+}
+
+@media (max-width: 599.98px), (max-width: 810.98px) and (min-height: 560px) {
+  .map-scope-line {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .map-scope-part--place {
+    display: none;
+  }
+
+  .map-scope-long {
+    display: none;
+  }
+
+  .map-scope-short {
+    display: inline;
+  }
+
+  /* French and English lead words are longer and would push the credit out of the line: phones keep the credit */
+  html:not(:lang(zh)) .map-scope-lead {
+    display: none;
+  }
+}
+
+@media (max-width: 389.98px) {
+  .map-scope-lead {
+    display: none;
+  }
+}
+
+/* a phone turned sideways: the plate at the top of the narrow map strip keeps the time and the credit */
+@media (min-width: 600px) and (max-height: 559.98px) {
+  .map-scope-part--place {
+    display: none;
+  }
+}
+
+.map-fallback {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 30%;
+  z-index: 8;
+  margin: 0 auto;
+  max-width: 22em;
+  padding: 12px 16px;
+  border-radius: var(--r-m);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow-1);
+  font-family: var(--font);
+  font-size: var(--fs-m);
+  line-height: 1.45;
+  text-align: center;
+}
+
+@media (min-width: 811px), (min-width: 600px) and (max-height: 559.98px) {
+  .map-fallback {
+    left: calc(var(--side-w) + 32px);
+    right: 32px;
+    top: 40%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-pin__in,
+  .map-pin__body,
+  .map-pin__dot,
+  .map-pin__ground,
+  .map-pin__tag,
+  .map-me__halo,
+  .map-me__label,
+  .map-hop__reveal,
+  .map-hop__shadow {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* ---------- the count inside a pin (能吃几道) ---------- */
+
+/* the count is not known (no menu): the kind's icon, a little quieter than a number; no "?" */
+.map-pin.is-nocount .map-pin__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: var(--pin-icon-unknown-opacity);
+}
+
+.map-pin.is-nocount .map-pin__num > svg {
+  width: 52%;
+  height: 52%;
+}
+
+/* the number of dishes the user can eat: big and bold, with a thin halo so it reads on see-through jelly */
+.map-pin.has-count .map-pin__num {
+  font-size: calc(var(--pin-size) * var(--pin-num-scale));
+  font-weight: var(--w-heavy);
+  letter-spacing: -0.02em;
+  text-shadow: var(--pin-num-halo);
+}
+
+/* three characters ("99+") a size smaller, so they stay inside the dome */
+.map-pin.has-count.is-long .map-pin__num {
+  font-size: calc(var(--pin-size) * var(--pin-num-scale-long));
+  letter-spacing: -0.04em;
+}
+
+/* nothing on the menu fits: a faded 0 */
+.map-pin.has-count.is-zero .map-pin__num {
+  opacity: var(--pin-num-zero-opacity);
+}
+
+/* a place with only limited vegetarian options, a little fainter */
+.map-pin--limited .map-pin__body {
+  opacity: 0.82;
+}

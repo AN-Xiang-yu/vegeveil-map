@@ -1,0 +1,288 @@
+/* 楼体 3D (js/ui/storefront.js): the small card in the map's top-right corner that shows a real venue's building as a
+   light 3D model from open data, and the bigger view a tap on it opens. The model's colours are the look's
+   --storefront-* tokens; the card's face is --storefront-face over the paper (a soft jelly highlight in 果冻跳跳). */
+
+.storefront {
+  position: absolute;
+  z-index: 15;
+  right: 12px;
+  top: calc(env(safe-area-inset-top, 0px) + 72px); /* js/ui/storefront.js moves it just below the search bar */
+  width: 128px;
+  height: 128px;
+  transition: opacity var(--t-fast) linear, visibility var(--t-fast) linear;
+  animation: storefront-in var(--t-pop) var(--ease);
+}
+
+.storefront[hidden] {
+  display: none;
+}
+
+.app:not([data-tab="map"]) .storefront {
+  display: none;
+}
+
+.storefront__open {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-l);
+  background: var(--storefront-face), var(--paper);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none; /* a drag turns the model instead of scrolling the page */
+  -webkit-tap-highlight-color: transparent;
+}
+
+.storefront__open:active {
+  cursor: grabbing;
+}
+
+.storefront__open:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.storefront__canvas,
+.storefront__photo {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.storefront__photo {
+  object-fit: cover;
+}
+
+/* the shop's pin: a small round badge with a tail, its tip on the facade (the script moves the whole pin) */
+.storefront__pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--t-fast) linear;
+}
+
+.storefront__pin .ic {
+  position: absolute;
+  left: -10px;
+  top: -27px;
+  box-sizing: content-box;
+  width: 12px;
+  height: 12px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--storefront-shop);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 1.5px var(--paper), var(--shadow-pin);
+}
+
+.storefront__pin::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -8px;
+  border: 4px solid transparent;
+  border-top: 7px solid var(--storefront-shop);
+  border-bottom: 0;
+}
+
+.storefront__pin--big .ic {
+  left: -13px;
+  top: -34px;
+  width: 16px;
+  height: 16px;
+  padding: 5px;
+}
+
+.storefront__tag {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  font-size: 0.6875rem;
+  font-weight: var(--w-strong);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.storefront__grow {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  color: var(--ink-2);
+}
+
+@keyframes storefront-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .storefront {
+    animation: none;
+  }
+}
+
+/* phone layout (as in css/app.css): with the list over the whole screen the card would sit under the search bar */
+@media (max-width: 599.98px), (max-width: 810.98px) and (min-height: 560px) {
+  .app[data-sheet="full"] .storefront {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* wide windows: the search bar is in the side card, so the corner of the map is free */
+@media (min-width: 811px), (min-width: 600px) and (max-height: 559.98px) {
+  .storefront {
+    top: 16px;
+    right: 16px;
+    width: 150px;
+    height: 150px;
+  }
+}
+
+/* a short wide window: the scope line runs along the top of the map there, so the card starts below it */
+@media (min-width: 600px) and (max-height: 559.98px) {
+  .storefront {
+    top: 44px;
+    right: calc(env(safe-area-inset-right, 0px) + 12px);
+    width: 120px;
+    height: 120px;
+  }
+}
+
+/* ---------- the bigger view ---------- */
+
+.storefront-big__title {
+  min-width: 0;
+}
+
+.storefront-big__name {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: var(--w-heavy);
+}
+
+.storefront-big__sub {
+  margin: 2px 0 0;
+  font-size: var(--fs-s);
+  color: var(--ink-3);
+}
+
+.storefront-big__stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  max-height: 50vh;
+  margin: 2px auto 12px;
+  border-radius: var(--r-l);
+  background: var(--storefront-face), var(--paper-2);
+  overflow: hidden;
+}
+
+.storefront-big__canvas,
+.storefront-big__photo {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.storefront-big__canvas {
+  cursor: grab;
+  touch-action: none;
+}
+
+.storefront-big__canvas:active {
+  cursor: grabbing;
+}
+
+.storefront-big__canvas:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus);
+}
+
+.storefront-big__photo {
+  object-fit: cover;
+}
+
+.storefront-big__empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--ink-3);
+}
+
+.storefront-big__honest {
+  margin: 0 0 8px;
+  font-size: var(--fs-m);
+  font-weight: var(--w-strong);
+  color: var(--ink);
+}
+
+.storefront-big__legend {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+
+.storefront-big__legend li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.storefront-big__swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  transform: translateY(1px);
+}
+
+.storefront-big__swatch--shop {
+  background: var(--storefront-shop);
+}
+
+.storefront-big__swatch--floor {
+  background: var(--storefront-floor);
+}
+
+.storefront-big__swatch--context {
+  background: var(--storefront-context);
+}
+
+.storefront-big__fine,
+.storefront-big__credit {
+  margin: 0 0 6px;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}

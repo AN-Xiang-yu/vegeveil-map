@@ -1,0 +1,210 @@
+/*
+  Alternative theme, the default for a visitor who has not chosen one: 果冻跳跳 (jelly hop).
+  Loaded on top of css/theme.css (js/shell.js lists it first in LOOKS, index.html links it from the start);
+  it sets the same variables.
+  The material is translucent jelly: pins are see-through green domes with the map showing through, a soft
+  highlight at the upper left and a bright spot of light inside their contact shadow. A few small surfaces carry
+  the same jelly in miniature (the chosen filter chips, the thumb of the 地图/列表 switch and the evidence tiles of
+  the venue page: a see-through green with a soft inner highlight); large panels, the dock and text backgrounds stay
+  plain. When a venue is chosen its pin lands with a short squash (--pin-land-time) and the real route from 我 is drawn
+  on the map; the dotted hop arc of the first drafts is off (--map-hop: 0). The chosen venue's page leads with its evidence in large type
+  (--venue-spotlight). Everything else stays minimal, light and fresh green.
+*/
+:root {
+  /* type */
+  --font: "Figtree", "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --w-text: 500;
+  --w-strong: 700;
+  --w-heavy: 800;
+  --fs-xs: 0.75rem;
+  --fs-s: 0.8125rem;
+  --fs-m: 0.9375rem;
+  --fs-l: 1.0625rem;
+  --fs-xl: 1.375rem;
+  --fs-2xl: 1.625rem;
+  --fs-chip: 0.875rem; /* chip labels: between --fs-s and --fs-m */
+
+  /* surfaces and text */
+  --ink: #0a2e1c;
+  --ink-2: #3d5649;
+  --ink-3: #536a5e;
+  --paper: #ffffff;
+  --paper-2: #f3faf5;
+  --paper-3: #e5f5ea;
+  --line: #d3ecdc;
+  --scrim: rgba(6, 38, 22, 0.4);
+
+  /* brand and meaning */
+  --accent: #3edb8a;
+  --on-accent: #04301a;
+  --accent-soft: #def9ea;
+  --accent-text: #0b7a45;
+  --fit-bg: var(--accent); /* the "你能吃" fact follows the jelly green */
+  --fit-fg: var(--on-accent);
+  --fit-text: var(--accent-text);
+  --vegan: #c4f3d8;
+  --vegan-soft: #e7fbef;
+  --vegetarian: #ffe79a;
+  --vegetarian-soft: #fff6d2;
+  --options: #ffffff;
+  --options-soft: #f3faf5;
+  --good: #0b7a45;
+  --warn: #c2331a;
+  --story-ring: #ff7a3d;
+
+  /* navigation dock */
+  --dock-bg: #ffffff;
+  --dock-fg: #0a2e1c;
+  --dock-fg-dim: #536a5e;
+  --dock-border: 0 solid transparent;
+  --dock-radius: 999px;
+  --dock-active-bg: #def9ea;
+  /* the clear jelly key 忌口卡 in the middle of the dock: the jelly dome of board 63 "果冻", exactly: a wide, glossy
+     green dome lifted over the dock, what lies behind it darkened and sharpened through the jelly, a white highlight
+     at the upper left, and a green shadow with a bright light spot under it */
+  --mine-size: 64px;
+  --mine-icon: 20px;
+  --mine-lift: -34px;
+  --mine-border: 0 solid transparent;
+  --mine-radius: 50% 50% 50% 50% / 72% 72% 28% 28%; /* a wide jelly dome */
+  --mine-width: 108px; /* wider than tall */
+  --mine-flow: row; /* the card mark beside 忌口卡, on one line */
+  --mine-on-ring: transparent;
+  --mine-on-bg:
+    radial-gradient(ellipse 44% 34% at 66% 78%, rgba(236, 255, 214, 0.95), rgba(236, 255, 214, 0)),
+    radial-gradient(ellipse 60% 52% at 50% 58%, rgba(62, 219, 138, 0.4) 0, rgba(62, 219, 138, 0.58) 66%, rgba(16, 170, 94, 0.88) 100%);
+  --mine-on-shadow: inset 0 0 0 1px rgba(8, 124, 68, 0.3), inset 5px 6px 10px rgba(8, 124, 68, 0.3), inset -3px -5px 7px rgba(255, 255, 255, 0.5), 0 10px 6px -6px rgba(10, 46, 28, 0.22);
+  --mine-ink: #0a2e1c; /* dark green words on the clear jelly */
+  --mine-glass: blur(1.5px) brightness(0.62) contrast(4); /* what lies behind the dome, seen through the jelly */
+  --mine-shine: rgba(255, 255, 255, 0.92); /* the white highlight at the upper left; transparent = none */
+  --mine-font: 16px; /* the size of 忌口卡 on the key */
+  --mine-pad: 10px; /* room above the mark and word on the key, so they sit at the dome's visual middle */
+  --jelly-glass: blur(3px) saturate(1.6); /* a chosen chip is clear jelly: what lies behind shows through, too soft to fight its words */
+
+  /* shape */
+  --r-s: 10px;
+  --r-m: 14px;
+  --r-l: 20px;
+  --r-xl: 28px;
+  --r-pill: 999px;
+  --pin-vegan-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; /* a jelly dome */
+  --pin-vegetarian-radius: 40% 40% 32% 32% / 46% 46% 34% 34%; /* a jelly cube, rounded */
+  --pin-options-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
+  --pin-border: 1.5px solid rgba(255, 255, 255, 0.85);
+  --pin-options-border: 2.5px solid #0b7a45;
+
+  /* pins and markers (solid fills: dots, kind marks) */
+  --pin-vegan: #3edb8a;
+  --pin-vegan-ink: #032b16;
+  --pin-vegetarian: #ffd24a;
+  --pin-vegetarian-ink: #382a00;
+  --pin-options: #ffffff;
+  --pin-options-ink: #0a2e1c;
+  --pin-size: 42px;
+  --pin-size-selected: 58px;
+  /* the selected pin: a soft white rim edged with a thin line of green, standing on a soft shadow; no glow, no dark outline */
+  --pin-selected-ring: 0 0 0 2px #ffffff, 0 0 0 3.5px rgba(11, 122, 69, 0.3), 0 5px 12px rgba(6, 38, 22, 0.16);
+  --pin-selected-ring-options: 0 0 0 2px #ffffff, 0 0 0 3.5px rgba(11, 122, 69, 0.3), 0 5px 12px rgba(6, 38, 22, 0.16);
+
+  /* cards and rows */
+  --card-bg: #ffffff;
+  --card-ring: 0 0 0 1px rgba(6, 38, 22, 0.05), 1px 6px 18px rgba(6, 38, 22, 0.08);
+  --row-rule: 1px solid #e0f1e6;
+
+  /* selected state and pressed state */
+  --select-bg: #3edb8a;
+  --select-fg: #04301a;
+  --press-scale: 0.93;
+
+  /* depth */
+  --shadow-1: 0 0 0 1px rgba(6, 38, 22, 0.05), 1px 4px 12px rgba(6, 38, 22, 0.09);
+  --shadow-2: 1px 2px 4px rgba(6, 38, 22, 0.06), 2px 12px 28px rgba(6, 38, 22, 0.13);
+  --shadow-pin: 1px 2px 0 rgba(6, 38, 22, 0.1), 2px 6px 14px rgba(6, 38, 22, 0.2);
+  --shadow-sheet: 0 -8px 28px rgba(6, 38, 22, 0.11);
+  --shadow-dock: 1px 2px 0 rgba(6, 38, 22, 0.05), 2px 12px 28px rgba(6, 38, 22, 0.18);
+  --shadow-knob: 1px 1px 3px rgba(6, 38, 22, 0.3);
+  --ring-line: inset 0 0 0 2px var(--ink); /* an outline drawn inside a box (line buttons, tags, cards) */
+  --ring-paper: 0 0 0 2px var(--paper); /* a paper edge around a round picture (avatars) */
+  --focus: 0 0 0 3px #ffffff, 0 0 0 6px #0a2e1c;
+  --focus-dock: 0 0 0 3px var(--dock-bg), 0 0 0 6px var(--dock-fg); /* the ring inside the dock, in the dock's colours */
+
+  /* light 3D in jelly: the map leans away, pins are translucent domes on a lit contact shadow */
+  --map-pitch: 50;
+  --map-bearing: -12;
+  --map-building: #fbfdfb;
+  --map-building-opacity: 0.7; /* lighter than 清新绿: the jelly pins carry the depth */
+  /* each face: a soft highlight at the upper left, a light spot where the light leaves the jelly (lower right),
+     then the see-through body, clear in the middle and denser at the rim, so the map shows through */
+  --pin-face-vegan:
+    radial-gradient(ellipse 22% 13% at 31% 21%, rgba(255, 255, 255, 0.96) 0, rgba(255, 255, 255, 0.9) 55%, rgba(255, 255, 255, 0) 100%),
+    radial-gradient(ellipse 34% 22% at 68% 82%, rgba(232, 255, 214, 0.6) 0, rgba(232, 255, 214, 0) 100%),
+    radial-gradient(ellipse 72% 68% at 50% 54%, rgba(62, 219, 138, 0.14) 0, rgba(62, 219, 138, 0.3) 56%, rgba(16, 170, 94, 0.84) 100%);
+  --pin-face-vegetarian:
+    radial-gradient(ellipse 22% 13% at 31% 21%, rgba(255, 255, 255, 0.96) 0, rgba(255, 255, 255, 0.9) 55%, rgba(255, 255, 255, 0) 100%),
+    radial-gradient(ellipse 34% 22% at 68% 82%, rgba(255, 251, 222, 0.65) 0, rgba(255, 251, 222, 0) 100%),
+    radial-gradient(ellipse 72% 68% at 50% 54%, rgba(255, 214, 80, 0.22) 0, rgba(255, 204, 64, 0.4) 56%, rgba(236, 164, 20, 0.88) 100%);
+  --pin-face-options:
+    radial-gradient(ellipse 22% 13% at 31% 21%, rgba(255, 255, 255, 1) 0, rgba(255, 255, 255, 0.95) 55%, rgba(255, 255, 255, 0) 100%),
+    radial-gradient(ellipse 72% 68% at 50% 54%, rgba(255, 255, 255, 0.26) 0, rgba(240, 250, 244, 0.44) 56%, rgba(206, 238, 220, 0.86) 100%);
+  --pin-inset: inset 0 0 0 1px rgba(8, 110, 60, 0.22), inset -4px -6px 9px rgba(8, 110, 60, 0.22), inset 3px 4px 6px rgba(255, 255, 255, 0.55);
+  --pin-ground: rgba(8, 70, 38, 0.24); /* a faintly green shadow, as light through green jelly would cast */
+  --pin-ground-blur: 2px;
+  --pin-lift: 10px;
+  --pin-glass: blur(0.9px) saturate(1.6) brightness(1.06); /* the map seen through the jelly: roads, parks and water clearly, map text too soft to fight the number */
+  --pin-caustic: 1; /* the bright spot of light inside a pin's shadow, where the dome focuses the light */
+  --pin-land-time: 560ms; /* a newly chosen pin lands from its hop with a short squash */
+  --pin-num-scale: 0.48; /* the number of dishes inside a pin, as a share of the pin size (1-2 digits) */
+  --pin-num-scale-long: 0.36; /* the same for three characters ("99+") */
+  --pin-num-halo: 0 1px 0 rgb(255 255 255 / 0.75), 0 0 4px rgb(255 255 255 / 0.7); /* a thin halo round the number so it reads on the pin (jelly: on see-through jelly) */
+  --pin-num-zero-opacity: 0.42; /* a 0 (nothing fits) is faded */
+  --pin-icon-unknown-opacity: 0.72; /* the kind's icon of a pin whose count is not known, a little quieter */
+  --key-face: linear-gradient(160deg, #6ce6a6 0, #3edb8a 55%, #2fcb7a 100%);
+  --key-raised: inset 1px 2px 1px -1px rgba(255, 255, 255, 0.55), inset -1px -4px 3px -1px rgba(4, 48, 26, 0.18), 1px 3px 8px rgba(6, 38, 22, 0.16);
+  --key-pressed: inset 1px 3px 5px -1px rgba(4, 48, 26, 0.24), inset -1px -2px 2px -1px rgba(255, 255, 255, 0.35), 1px 1px 2px rgba(6, 38, 22, 0.12);
+  --key-travel: 2px;
+  --avatar-solid: inline; /* inline = vegetable figures get soft shading; none = flat */
+  --map-dot-options: #c9eedb; /* body of the small map dots of places with vegetarian options */
+  --map-dot-options-edge: #8fd3ae; /* their edge */
+  --map-dot-shine: 0.85; /* 0..1: a small light on the map's dots so they read as jelly beads; 0 = flat dots */
+  --map-dot-pending: #6c63d1; /* the hollow ring of a new place still to be confirmed (Overture), on the map, its chip and its tag */
+  --map-route: #139455; /* the walking route on the map: a deeper green than the dots, so the way reads at a glance */
+  --map-hop: 0; /* 1 = a dotted hop arc from 我 to the chosen venue (js/map-hop.js); 0 = none */
+  --venue-spotlight: 1; /* 1 = the venue page leads with its evidence in large type (js/ui/venue.js); 0 = the plain head */
+  /* small jelly surfaces: a chosen filter chip, the 地图/列表 switch's thumb, the venue page's evidence tiles */
+  --select-tint: rgba(62, 219, 138, 0.8); /* see-through green; the dark chip text stays above 9:1 on it */
+  --select-face: radial-gradient(ellipse 46% 40% at 26% 20%, rgba(255, 255, 255, 0.66) 0, rgba(255, 255, 255, 0) 100%), radial-gradient(ellipse 78% 92% at 50% 44%, rgba(255, 255, 255, 0) 56%, rgba(11, 150, 80, 0.26) 100%);
+  --select-sheen: inset 0 0 0 1px rgba(255, 255, 255, 0.6), inset -2px -3px 5px rgba(8, 110, 60, 0.18), inset 2px 2px 3px rgba(255, 255, 255, 0.55);
+  --proof-face: radial-gradient(ellipse 40% 26% at 24% 16%, rgba(255, 255, 255, 0.85) 0, rgba(255, 255, 255, 0) 100%), radial-gradient(ellipse 80% 80% at 50% 50%, rgba(255, 255, 255, 0) 60%, rgba(62, 219, 138, 0.18) 100%);
+  --proof-tint: rgba(62, 219, 138, 0.08);
+
+  /* motion */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --t-fast: 140ms;
+  --t-pop: 280ms;
+  --t-sheet: 320ms;
+
+  /* map paint (read by js/map.js) */
+  --map-outside: #e1f0e4;
+  --map-land: #eef7f0;
+  --map-green: #cdefd3;
+  --map-water: #c6e6f2;
+  --map-road: #ffffff;
+  --map-road-casing: #d8eadb;
+  --map-boundary: #bcd8c2;
+  --map-label: #4e655a;
+  --map-label-halo: #eef7f0;
+  --map-nomatch: #9fb2a6;
+  /* the building model of a venue (js/ui/storefront.js): its walls, its top 3 m (the roof allowance) and roof,
+     its ground floor, the ground floor of the shop's facade, the neighbouring blocks, the round base, and the face of
+     the card it is drawn on (a layer over the paper; none = plain), and the outline of the venue's block */
+  --storefront-wall: #f5fdf8;
+  --storefront-roof: #c6dbd0;
+  --storefront-floor: #c4f3d8;
+  --storefront-shop: #3edb8a;
+  --storefront-context: #e3e8e5;
+  --storefront-ground: #e4f3e9;
+  --storefront-face: radial-gradient(ellipse 60% 42% at 24% 14%, rgba(255, 255, 255, 0.9) 0, rgba(255, 255, 255, 0) 100%), radial-gradient(ellipse 90% 90% at 50% 46%, rgba(255, 255, 255, 0) 58%, rgba(62, 219, 138, 0.16) 100%);
+  --storefront-outline: #0b7a45; /* the thin outline of the venue's block */
+}
+

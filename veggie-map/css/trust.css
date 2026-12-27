@@ -1,0 +1,232 @@
+/* The trust prototype on a real venue's page (js/ui/venue-real.js, js/ui/trust.js): the facts line with 可能过时,
+   the calm 可能已经关门 note, the community check 还开着吗？还是素的吗？, and the 我是店主 and 素食大使 dialogs.
+   Calm on purpose: no alarm red block, no badge; the warning colour only carries the words.
+   Tokens only, as everywhere; the local properties below are derived from them. */
+
+.venue-view,
+.trust-card {
+  /* the soft ground of the closure note: a whisper of the warning colour on the paper */
+  --trust-warn-bg: color-mix(in srgb, var(--warn) 7%, var(--paper));
+  /* its edge, drawn inside the box */
+  --trust-warn-ring: inset 0 0 0 1px color-mix(in srgb, var(--warn) 28%, transparent);
+  --trust-fine: max(0.75rem, var(--fs-xs));
+}
+
+/* ---------- facts line under the head ---------- */
+
+.venue-head__dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+  color: var(--ink-3);
+  font-size: var(--trust-fine);
+}
+
+.venue-stale {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--r-s);
+  background: var(--trust-warn-bg);
+  box-shadow: var(--trust-warn-ring);
+  color: var(--warn);
+  font-weight: var(--w-strong);
+  white-space: nowrap;
+}
+
+/* ---------- 可能已经关门 ---------- */
+
+.venue-closed {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border-radius: var(--r-m);
+  background: var(--trust-warn-bg);
+  box-shadow: var(--trust-warn-ring);
+  text-wrap: pretty;
+}
+
+.venue-closed__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warn);
+  font-weight: var(--w-heavy);
+}
+
+.venue-closed__mark {
+  display: inline-flex;
+}
+
+.venue-closed__why,
+.venue-closed__next {
+  color: var(--ink);
+  font-size: var(--fs-s);
+}
+
+.venue-closed__next .venue-link {
+  margin-left: 4px;
+}
+
+/* ---------- 还开着吗？还是素的吗？ ---------- */
+
+.venue-check .section-title {
+  margin-bottom: 2px;
+}
+
+.venue-check__proto {
+  margin-bottom: 10px;
+  color: var(--ink-3);
+  font-size: var(--trust-fine);
+}
+
+.venue-check__list {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.venue-check__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.venue-check__ask {
+  font-weight: var(--w-strong);
+}
+
+.venue-check__btns {
+  display: flex;
+  gap: 6px;
+}
+
+.venue-check__btn {
+  padding: 0 14px;
+}
+
+.venue-check__state {
+  grid-column: 1 / -1;
+  color: var(--ink-3);
+  font-size: var(--trust-fine);
+}
+
+.venue-check__state.is-mine {
+  color: var(--ink-2);
+}
+
+.venue-check__next {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-m);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  text-wrap: pretty;
+}
+
+.venue-check__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 22px;
+  margin-top: 10px;
+}
+
+/* ---------- the two dialogs ---------- */
+
+.trust-fine {
+  color: var(--ink-3);
+  font-size: var(--trust-fine);
+  text-wrap: pretty;
+}
+
+.trust-out {
+  position: relative;
+  color: var(--accent-text);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  text-underline-offset: 3px;
+}
+
+.trust-form {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.trust-form__group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.trust-form__label {
+  padding: 0;
+  font-weight: var(--w-strong);
+}
+
+.trust-form__opt {
+  margin-left: 6px;
+  color: var(--ink-3);
+  font-size: var(--trust-fine);
+  font-weight: var(--w-text);
+}
+
+/* at least 16px, so phones do not zoom in when the field gets focus */
+.trust-form__input {
+  font-size: max(1rem, var(--fs-m));
+}
+
+/* the 给我们提意见 button of the venue pages: a quiet outlined button, smaller than the actions of the page */
+.venue-feedback {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: var(--fs-s);
+}
+
+.trust-topic {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.trust-topic input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.trust-form__error {
+  margin-bottom: 10px;
+  color: var(--warn);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+}
+
+/* ---------- 我的 ---------- */
+
+.me-amb {
+  margin-top: 8px;
+}
+
+.me-amb b {
+  font-size: var(--fs-l);
+  font-weight: var(--w-heavy);
+}
+
+.venue-check__links + .venue-fine {
+  margin-top: 10px;
+}

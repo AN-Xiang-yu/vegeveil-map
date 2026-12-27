@@ -1,0 +1,89 @@
+/* The freshness signals of data/freshness.json (js/ui/fresh.js, js/map-pending.js): the small 卫生检查 and 店家官网提到
+   lines of a real venue's page, and the new places of Overture still to be confirmed (待确认的新店), drawn hollow and
+   dashed everywhere (map pin, list mark, chip, tag) in the look's --map-dot-pending, never in a kind's colour.
+   Tokens only, as everywhere; the local properties below are derived from them. */
+
+:root {
+  /* the dashed edge of everything that stands for a new place */
+  --fresh-pending-line: 2px dashed var(--map-dot-pending);
+}
+
+/* ---------- 卫生检查 · 店家官网提到 ---------- */
+
+.venue-fresh {
+  display: grid;
+  gap: 2px;
+  margin: 10px 0 4px;
+}
+
+.venue-section .venue-fresh {
+  margin-top: 12px;
+}
+
+.venue-fresh__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+}
+
+.venue-fresh__line + .venue-fresh__src {
+  margin-bottom: 6px;
+}
+
+.venue-fresh__mark {
+  display: inline-flex;
+  color: var(--ink-3);
+}
+
+.venue-fresh__line .venue-real__tag {
+  font-weight: var(--w-text);
+}
+
+/* ---------- 待确认的新店 ---------- */
+
+.tag--pending {
+  padding: 1px 7px;
+  border: var(--fresh-pending-line);
+  background: var(--paper);
+  color: var(--map-dot-pending);
+}
+
+.kind-mark--pending {
+  box-sizing: border-box;
+  border: var(--fresh-pending-line);
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+/* a chosen chip keeps the hollow mark (list.css fills the other marks with the chip's text colour) */
+.filters-chips .chip[aria-pressed="true"] .kind-mark--pending,
+.filters-card .chip[aria-pressed="true"] .kind-mark--pending {
+  border-color: currentColor;
+  background: transparent;
+}
+
+.venue-new__hint {
+  margin-top: 6px;
+  color: var(--ink);
+  font-weight: var(--w-strong);
+  text-wrap: pretty;
+}
+
+/* the pin of a new place (selected, hovered or marked; otherwise it is a ring of the GPU layer): hollow and dashed,
+   the question mark in the pending colour; above the jelly look's own rules for the pins of places with options */
+:root .map-pin.map-pin--pending:not(.is-nomatch) {
+  --map-fill: var(--paper);
+  --map-puck: var(--paper);
+  --map-ink: var(--map-dot-pending);
+  --map-edge: var(--fresh-pending-line);
+  --map-dot-line: var(--fresh-pending-line);
+}
+
+:root .map-pin.map-pin--pending:not(.is-nomatch) .map-pin__dot {
+  background: var(--paper);
+  background-image: none;
+}

@@ -1,0 +1,4 @@
+{
+  "about": "Real storefront assets per venue id, shown in place of the open-data building model (js/storefront.js storefrontAsset, js/ui/storefront.js). Each entry: {\"kind\": \"photo\" or \"splat\", \"src\": a file under img/ or data/, \"credit\": who made it, \"licence\": its licence}. An entry without a credit or a licence is ignored. Empty until real, licensed assets exist.",
+  "venues": {}
+}

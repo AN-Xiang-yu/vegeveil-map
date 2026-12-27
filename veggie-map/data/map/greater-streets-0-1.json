@@ -1,0 +1,3 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","properties":{"c":3,"nm":"Avenue de l'Europe"},"geometry":{"type":"LineString","coordinates":[[2.22003,48.78574],[2.21941,48.7856],[2.21933,48.78537]]}}
+]}

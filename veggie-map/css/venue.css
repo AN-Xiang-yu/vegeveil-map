@@ -1,0 +1,722 @@
+/* 餐厅详情 (venue page) and the "写评价" dialog.
+   A calm page of type and rules: the loud element is the "你能吃" pill in the top row, which stays in view
+   while the page scrolls; the menu is plain rows.
+   Colours, weights, radii, rules, shadows and motion come from the theme variables. */
+
+.venue-view {
+  /* smallest text: the theme's smallest size, never under 12px */
+  --venue-fine: max(0.75rem, var(--fs-xs));
+  /* text typed into a field: at least 16px, so phones do not zoom in when it gets focus */
+  --venue-input: max(1rem, var(--fs-m));
+}
+
+.venue-view {
+  /* height of the sticky row with the back button; a focused control keeps this much clear above it */
+  --venue-top-h: 44px;
+  /* room a focused control keeps clear below it: air and the fade at the foot of the card (on phones, the floating dock
+     as well) */
+  --venue-clear: 32px;
+}
+
+@media (max-width: 599.98px), (max-width: 810.98px) and (min-height: 560px) {
+  .venue-view {
+    --venue-clear: calc(var(--dock-h) + var(--dock-gap) + 24px);
+  }
+}
+
+/* keyboard focus never rests under the sticky back row or under the dock: the panel scrolls a little further */
+.venue-page :is(a, button, textarea, select, [tabindex]) {
+  scroll-margin-top: calc(var(--venue-top-h) + 12px);
+  scroll-margin-bottom: var(--venue-clear);
+}
+
+/* the controls of the sticky row itself are always in view: scrolling for them would only move the page */
+.venue-page .venue-top :is(a, button, [tabindex]) {
+  scroll-margin: 0;
+}
+
+.venue-view b {
+  font-weight: var(--w-strong);
+}
+
+/* a time range such as 19:00–22:30 never breaks across two lines */
+.venue-nowrap {
+  white-space: nowrap;
+}
+
+.venue-fine {
+  color: var(--ink-3);
+  font-size: var(--venue-fine);
+}
+
+.venue-fine a {
+  text-underline-offset: 2px;
+}
+
+/* ---------- text buttons ---------- */
+
+.venue-link {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--accent-text);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+/* a text button keeps its small look and still offers a 44px target, also with a two-character label */
+.venue-link::after {
+  content: "";
+  position: absolute;
+  inset: -13px -10px;
+}
+
+.venue-link:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-fast);
+}
+
+/* ---------- top: back and the match pill, then name and facts ---------- */
+
+.venue-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--venue-top-h);
+  margin: 0 -16px;
+  padding: 0 16px 0 8px;
+  background: var(--paper);
+}
+
+/* the panel can have padding above its content: scrolled text must not show through there */
+.venue-top::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 16px;
+  background: var(--paper);
+}
+
+/* the pill uses the shared tag look, as in the result rows; here it is a button that jumps to the menu */
+.venue-top__fit {
+  position: relative;
+  flex: none;
+  border: 0;
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+.venue-top__fit::after {
+  content: "";
+  position: absolute;
+  inset: -8px -6px;
+}
+
+.venue-top__fit:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-fast);
+}
+
+.venue-top__fit[data-pop] {
+  animation: venue-pop var(--t-pop) var(--ease-spring);
+}
+
+.venue-top__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 12px 0 6px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+.venue-top__back:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-fast);
+}
+
+.venue-head {
+  display: grid;
+  gap: 4px;
+  padding-top: 6px;
+}
+
+.venue-head__name {
+  border-radius: var(--r-s);
+  overflow-wrap: anywhere;
+}
+
+.venue-head__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 4px 0;
+  color: var(--ink-2);
+}
+
+.venue-head__fact {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+/* the evidence strip of a spotlight look (--venue-spotlight 1, 果冻跳跳): the diet level, the open state and the walk,
+   in large type right under the name; the first cell is the loud one and jumps to the menu */
+.venue-proof {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+
+/* a venue without any opening hours: no 营业 tile, the other two share the row */
+.venue-proof--two {
+  grid-template-columns: 1fr 1fr;
+}
+
+.venue-proof__cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 76px;
+  margin: 0;
+  padding: 7px 4px;
+  border: 0;
+  border-radius: var(--r-l);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: center;
+}
+
+.venue-proof__fit {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  cursor: pointer;
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+/* the walk tile leads to 怎么去 */
+.venue-proof__go {
+  cursor: pointer;
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+.venue-proof__go:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-fast);
+}
+
+/* under the big number: "另有 2 道可改纯素", or why nothing fits ("都含五辛"), in the tile's own ink */
+.venue-proof__fit .venue-proof__sub {
+  color: inherit;
+  font-weight: var(--w-strong);
+}
+
+/* in 果冻跳跳 the tiles are small jellies: a soft inner highlight over the tile's colour (--proof-face,
+   --select-sheen), the two quiet tiles a faint see-through green (--proof-tint); plain in the other looks */
+.venue-proof .venue-proof__cell {
+  background-image: var(--proof-face);
+  box-shadow: var(--select-sheen);
+}
+
+.venue-proof .venue-proof__cell:not(.venue-proof__fit) {
+  background-color: var(--proof-tint);
+}
+
+.venue-proof .venue-proof__cell:focus-visible {
+  box-shadow: var(--focus);
+}
+
+/* the walk tile is the page's way there: filled with the accent like a button, a small "看路线" pill under the time;
+   the rules after the jelly face below keep it filled in every look */
+.venue-proof .venue-proof__cell.venue-proof__route {
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.venue-proof__route .venue-proof__label,
+.venue-proof__route .venue-proof__hop,
+.venue-proof__route .venue-proof__sub,
+.venue-proof__route .venue-proof__value {
+  color: inherit;
+}
+
+.venue-proof__route .venue-proof__sub {
+  opacity: 0.85;
+}
+
+.venue-proof__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 3px;
+  padding: 2px 8px 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-strong);
+  line-height: 1.4;
+}
+
+.venue-proof__fit:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-fast);
+}
+
+.venue-proof__fit[data-pop] {
+  animation: venue-pop var(--t-pop) var(--ease-spring);
+}
+
+.venue-proof__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  line-height: 1.2;
+}
+
+.venue-proof__fit .venue-proof__label {
+  color: inherit;
+}
+
+.venue-proof__hop {
+  display: inline-flex;
+  color: var(--accent-text);
+}
+
+.venue-proof__value {
+  font-size: var(--fs-2xl);
+  font-weight: var(--w-heavy);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.venue-proof__value small {
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+}
+
+.venue-proof__value--none {
+  font-size: var(--fs-m);
+  font-weight: var(--w-strong);
+  white-space: normal;
+}
+
+.venue-proof__bit {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/* French and English pieces can be wider than the tile ("direction nord-ouest"): they wrap inside themselves */
+html:not(:lang(zh)) .venue-proof__bit {
+  white-space: normal;
+}
+
+.venue-proof__sub {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.venue-head__fact b {
+  color: var(--ink);
+}
+
+.venue-head__fact .venue-head__closed {
+  color: var(--warn);
+}
+
+/* ---------- actions ---------- */
+
+.venue-actions {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+/* the buttons share the row and wrap to a second line when their words are long (French, English) */
+.venue-actions__main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.venue-actions__main > .btn {
+  flex: 1 1 auto;
+}
+
+.venue-actions__more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: -10px;
+}
+
+.venue-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  white-space: nowrap;
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+.venue-act:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-fast);
+}
+
+.venue-act[aria-pressed="true"] {
+  color: var(--accent-text);
+}
+
+.venue-act__icon {
+  display: inline-flex;
+}
+
+.venue-act__icon[data-pop] {
+  animation: venue-pop var(--t-pop) var(--ease-spring);
+}
+
+.venue-act .venue-act__on,
+.venue-act[aria-pressed="true"] .venue-act__off {
+  display: none;
+}
+
+.venue-act[aria-pressed="true"] .venue-act__on {
+  display: block;
+}
+
+.venue-act [data-part="count"] {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .venue-act:hover,
+  .venue-top__back:hover {
+    background: var(--paper-2);
+  }
+}
+
+.venue-share {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.venue-share__text {
+  min-height: 0;
+  color: var(--ink);
+  font-size: var(--venue-input);
+  resize: none;
+}
+
+/* ---------- the menu, read through the dietary profile ---------- */
+
+.venue-mine__title {
+  margin-bottom: 4px;
+}
+
+.venue-mine__profile {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+/* verdict colours; the icon shape and the words carry the same meaning */
+.venue-verdict--ok {
+  color: var(--good);
+}
+
+.venue-verdict--adaptable {
+  color: var(--ink);
+}
+
+.venue-verdict--no {
+  color: var(--warn);
+}
+
+.venue-menu__more {
+  margin-top: 14px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.venue-notes {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.venue-info__row:first-child {
+  padding-top: 0;
+}
+
+.venue-info {
+  margin: 0;
+}
+
+.venue-info__row {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: var(--row-rule);
+}
+
+.venue-info__row dt {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.venue-info__row dd {
+  margin: 0;
+}
+
+.venue-info__line {
+  display: block;
+}
+
+/* the link out to a map site: small and green, with a 44px target */
+.venue-out {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+  border-radius: var(--r-s);
+  color: var(--accent-text);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  text-underline-offset: 3px;
+}
+
+.venue-out::after {
+  content: "";
+  position: absolute;
+  inset: -13px -6px;
+}
+
+.venue-foot {
+  margin-top: 22px;
+  text-align: center;
+}
+
+@keyframes venue-pop {
+  from {
+    transform: scale(0.8);
+  }
+}
+
+/* in a spotlight look the head is taller (the evidence strip): it sits a little tighter, so on a phone the action row
+   of a half-open sheet still clears the dock */
+.venue-head:has(.venue-proof) {
+  padding-top: 0;
+}
+
+.venue-head:has(.venue-proof) ~ .venue-actions {
+  margin-top: 6px;
+}
+
+/* a short phone: the action row sits inside the head, straight under the meta line and before the evidence or the
+   facts (placeActions() in js/ui/venue.js), so 给店员看 shows above the dock on a half-open sheet */
+.venue-head > .venue-actions {
+  gap: 0;
+  margin: 4px 0 2px;
+}
+
+/* a short phone (about 375x667): the head and the actions sit closer, so the action row
+   clears the dock on the first screen without leaving anything out */
+@media (max-width: 599.98px) and (max-height: 700px) {
+  .venue-head__line {
+    margin: 2px 0;
+  }
+
+  .venue-proof {
+    margin: 2px 0 0;
+  }
+
+  .venue-proof__cell {
+    padding-block: 4px;
+  }
+
+  .venue-actions__main > .btn {
+    min-height: 44px;
+  }
+
+  .venue-head:has(.venue-proof) ~ .venue-actions {
+    margin-top: 2px;
+    gap: 0;
+  }
+}
+
+/* ---------- the page of a real venue (OpenStreetMap) ---------- */
+
+.venue-real__fit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+}
+
+.venue-real__label {
+  font-weight: var(--w-strong);
+}
+
+.venue-real__notes {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+}
+
+.venue-real__notes > li + li {
+  margin-top: 4px;
+}
+
+/* the fit line of the head, under the kind tag: how the place meets the profile, before any scrolling */
+.venue-head__fit {
+  margin: 2px 0 4px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  text-wrap: pretty;
+}
+
+.venue-head__fit:empty {
+  display: none;
+}
+
+.venue-head__fit[data-level='fits'] {
+  color: var(--accent-text);
+}
+
+.venue-head__fit[data-level='no'] {
+  color: var(--warn);
+}
+
+/* hours that are missing or only written as text: a gap in the data, said in grey */
+.venue-head__fact .venue-head__unknown {
+  color: var(--ink-3);
+}
+
+/* the raw tag next to its words, for whoever wants to check it on openstreetmap.org */
+.venue-real__tag {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+.venue-real__raw {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--r-s);
+  background: var(--paper-2);
+  font-size: var(--fs-s);
+  overflow-wrap: anywhere;
+}
+
+.venue-week {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.venue-week th,
+.venue-week td {
+  padding: 8px 0;
+  border-bottom: var(--row-rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.venue-week th {
+  width: 7.5em;
+  padding-right: 12px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-weight: var(--w-text);
+}
+
+.venue-week tr.is-today th,
+.venue-week tr.is-today td {
+  color: var(--ink);
+  font-weight: var(--w-strong);
+}
+
+.venue-week__today {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+}
+
+.venue-real__means {
+  margin: 8px 0 0;
+}
+
+/* Long diet words such as 有素食选项 stay inside their proof cell. */
+.venue-proof__value.venue-proof__value--long {
+  font-size: min(1em, 1.15rem);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 评价: there are none yet, and no stars; the one real step is to tell us ---------- */
+.venue-reviews__empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px 8px 8px;
+}
+
+.venue-reviews__none {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-m);
+  font-weight: var(--w-strong);
+}
+
+.venue-reviews__empty .venue-fine {
+  margin: 0;
+  max-width: 34em;
+}

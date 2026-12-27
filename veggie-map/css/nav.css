@@ -1,0 +1,277 @@
+/*
+  怎么去 on a real venue's page (js/ui/venue-nav.js): the 步行 | 公共交通 switch, the walking steps with 语音带路, and
+  the public-transport journey as a vertical list of legs. Light, small and rounded; only the shared tokens of
+  css/theme.css and the looks, so every look draws it in its own colours. Line badges carry the network's own colours
+  (set inline from the timetable); bus and Noctilien badges ("公交 38", "夜班 N12") are rounder.
+*/
+
+.nav__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 22px 0 10px;
+}
+
+.nav__head .section-title {
+  margin: 0;
+}
+
+.nav__body {
+  display: grid;
+  gap: 10px;
+}
+
+.nav__body > p {
+  margin: 0;
+}
+
+.nav__from {
+  color: var(--ink-3);
+  font-size: var(--fs-s);
+}
+
+.nav__sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: var(--fs-m);
+  font-weight: var(--w-strong);
+}
+
+.nav__sum b {
+  font-size: var(--fs-xl);
+  font-weight: var(--w-heavy);
+  font-variant-numeric: tabular-nums;
+}
+
+.nav__times {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.nav__way {
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--paper-3);
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-strong);
+}
+
+/* ---------- walking steps ---------- */
+
+.nav-steps {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: nav-step;
+}
+
+.nav-steps__item {
+  position: relative;
+  padding: 7px 0 7px 32px;
+  border-bottom: var(--row-rule);
+  font-size: var(--fs-s);
+  line-height: 1.45;
+  counter-increment: nav-step;
+}
+
+.nav-steps__item:last-child {
+  border-bottom: 0;
+}
+
+.nav-steps__item::before {
+  content: counter(nav-step);
+  position: absolute;
+  top: 7px;
+  left: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-heavy);
+  line-height: 22px;
+  text-align: center;
+}
+
+.nav-steps__item--arrive::before {
+  background: var(--select-bg);
+  color: var(--select-fg);
+}
+
+.nav__more {
+  justify-self: start;
+  min-height: 36px;
+}
+
+.nav__guide-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.nav__guide,
+.nav__locate {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: var(--fs-s);
+}
+
+.nav__live {
+  flex: 1 1 12em;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--r-m);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+}
+
+/* 用我的位置 under the note that asks for a position: it stands on its own line, never stretched */
+.nav__locate {
+  justify-self: start;
+  margin-top: 8px;
+}
+
+.nav__note,
+.nav__wait {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.nav__hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 12px;
+  border-radius: var(--r-m);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: var(--fs-s);
+}
+
+.nav__hint b {
+  color: var(--accent-text);
+}
+
+/* ---------- public-transport journey ---------- */
+
+.nav-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nav-choices__btn {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: var(--fs-s);
+}
+
+.nav-legs {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nav-leg {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: var(--fs-s);
+  line-height: 1.45;
+}
+
+/* the thread down the left joins the legs: dotted for a walk, the line's colour for a ride */
+.nav-leg::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 13px;
+  border-left: 3px dotted var(--line);
+}
+
+.nav-leg--ride::before {
+  border-left: 4px solid var(--nav-line, var(--ink-3));
+  left: 12px;
+  opacity: 0.55;
+}
+
+.nav-leg:first-child::before {
+  top: 12px;
+}
+
+.nav-leg:last-child::before {
+  bottom: calc(100% - 14px);
+}
+
+.nav-leg__mark {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 22px;
+  border-radius: var(--r-pill);
+  background: var(--paper-3);
+  color: var(--ink-2);
+}
+
+.nav-leg__text {
+  padding-top: 1px;
+  color: var(--ink-2);
+}
+
+.nav-badge {
+  position: relative;
+  flex: none;
+  min-width: 28px;
+  padding: 2px 7px;
+  border-radius: var(--r-s);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-heavy);
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+/* a bus badge is a rounded tab, as on the network's own bus signs; Noctilien has the same shape */
+.nav-badge--bus {
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+}
+
+.nav-leg__ride {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nav-leg__stop b {
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-leg__dir {
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+}
+
+.nav__credit {
+  margin-top: 2px;
+}

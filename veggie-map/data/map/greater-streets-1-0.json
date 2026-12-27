@@ -1,0 +1,3 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","properties":{"c":3,"nm":"Rue Alexandre Ribot"},"geometry":{"type":"LineString","coordinates":[[2.28034,48.7344],[2.28099,48.73343]]}}
+]}

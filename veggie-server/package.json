@@ -1,0 +1,12 @@
+{
+  "name": "veggie-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Small API for the veggie-map prototype: feedback, pooled community checks, next departures (PRIM proxy).",
+  "type": "module",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/"
+  }
+}

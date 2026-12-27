@@ -1,0 +1,185 @@
+/*
+  Alternative theme: 01 贴纸地图 (sticker map): bold type, saturated pins, black pill dock, tomato-red action.
+  Loaded on top of css/theme.css when chosen in 我的 > 外观; it sets the same variables.
+*/
+:root {
+  /* type */
+  --font: "Figtree", "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --w-text: 500;
+  --w-strong: 700;
+  --w-heavy: 800;
+  --fs-xs: 0.75rem;
+  --fs-s: 0.8125rem;
+  --fs-m: 0.9375rem;
+  --fs-l: 1.0625rem;
+  --fs-xl: 1.375rem;
+  --fs-2xl: 1.625rem;
+  --fs-chip: 0.875rem; /* chip labels: between --fs-s and --fs-m */
+
+  /* surfaces and text */
+  --ink: #141414;
+  --ink-2: #4a4a4a;
+  --ink-3: #696969;
+  --paper: #ffffff;
+  --paper-2: #f6f6f6;
+  --paper-3: #efefef;
+  --line: #e2e2e2;
+  --scrim: rgba(20, 20, 20, 0.45);
+
+  /* brand and meaning */
+  --accent: #ff4a2e;
+  --on-accent: #141414;
+  --accent-soft: #ffe4de;
+  --accent-text: #b3260f;
+  --vegan: #3ddc84;
+  --vegan-soft: #d5f5e1;
+  --vegetarian: #ffd23f;
+  --vegetarian-soft: #fff0bf;
+  --options: #ffffff;
+  --options-soft: #efefef;
+  --good: #0b7a41;
+  --warn: #9c1458; /* deep berry: apart from the red of --accent-text, so warnings and good news do not share a colour */
+  /* "你能吃" is good news, never tomato red (red reads as "not allowed" in a diet app): the vegan green, as on the menu */
+  --fit-bg: var(--vegan);
+  --fit-fg: var(--ink);
+  --fit-text: var(--good);
+  --story-ring: #ff4a2e;
+
+  /* navigation dock */
+  --dock-bg: #141414;
+  --dock-fg: #ffffff;
+  --dock-fg-dim: #b4b4b4;
+
+  /* shape */
+  --r-s: 12px;
+  --r-m: 18px;
+  --r-l: 22px;
+  --r-xl: 28px;
+  --r-pill: 999px;
+  --pin-vegan-radius: 50%;
+  --pin-vegetarian-radius: 34%;
+  --pin-options-radius: 50%;
+  --pin-border: 3px solid #ffffff;
+  --pin-options-border: 3px solid #141414;
+
+  /* depth */
+  --shadow-1: 0 6px 14px rgba(20, 20, 20, 0.12);
+  --shadow-2: 0 2px 0 rgba(20, 20, 20, 0.06), 0 10px 24px rgba(20, 20, 20, 0.14);
+  --shadow-pin: 0 2px 0 rgba(20, 20, 20, 0.14), 0 8px 18px rgba(20, 20, 20, 0.2);
+  --shadow-sheet: 0 -6px 30px rgba(20, 20, 20, 0.14);
+  --shadow-dock: 0 12px 28px rgba(20, 20, 20, 0.35);
+  --shadow-knob: 0 1px 3px rgba(20, 20, 20, 0.3);
+  --ring-line: inset 0 0 0 2px var(--ink); /* an outline drawn inside a box (line buttons, tags, cards) */
+  --ring-paper: 0 0 0 2px var(--paper); /* a paper edge around a round picture (avatars) */
+  --focus: 0 0 0 3px #ffffff, 0 0 0 6px #141414;
+  --focus-dock: 0 0 0 3px var(--dock-bg), 0 0 0 6px var(--dock-fg); /* on the black dock: dark inside, white outside */
+
+  /* no 3D in this look: flat stickers on a flat map; things press down a little */
+  --map-pitch: 0;
+  --map-bearing: 0;
+  --map-building: #ffffff;
+  --map-building-opacity: 0;
+  --pin-face-vegan: #3ddc84;
+  --pin-face-vegetarian: #ffd23f;
+  --pin-face-options: #ffffff;
+  --pin-inset: inset 0 0 0 0 transparent;
+  --pin-ground: rgba(20, 20, 20, 0.22);
+  --pin-ground-blur: 2px;
+  --pin-lift: 8px;
+  --key-face: #ff4a2e;
+  --key-raised: 0 3px 0 rgba(20, 20, 20, 0.9);
+  --key-pressed: 0 1px 0 rgba(20, 20, 20, 0.9);
+  --key-travel: 2px;
+  --avatar-solid: none; /* inline = vegetable figures get soft shading; none = flat */
+  --pin-glass: none; /* a filter on what shows through a pin (jelly); none = solid pins */
+  --pin-caustic: 0; /* 1 = a bright spot of light inside a pin's shadow (jelly); 0 = none */
+  --pin-land-time: 0ms; /* how long a newly chosen pin takes to land with a squash; 0ms = no landing */
+  --pin-num-scale: 0.48; /* the number of dishes inside a pin, as a share of the pin size (1-2 digits) */
+  --pin-num-scale-long: 0.36; /* the same for three characters ("99+") */
+  --pin-num-halo: none; /* a thin halo round the number so it reads on the pin (jelly: on see-through jelly) */
+  --pin-num-zero-opacity: 0.5; /* a 0 (nothing fits) is faded */
+  --pin-icon-unknown-opacity: 0.85; /* the kind's icon of a pin whose count is not known, a little quieter */
+  --map-dot-options: var(--pin-options); /* body of the small map dots of places with vegetarian options */
+  --map-dot-options-edge: var(--ink-3); /* their edge */
+  --map-dot-shine: 0; /* 0..1: a small light on the map's dots; 0 = flat dots */
+  --map-dot-pending: #4b47b5; /* the hollow ring of a new place still to be confirmed (Overture), on the map, its chip and its tag */
+  --map-route: var(--accent); /* the walking route on the map */
+  --map-hop: 0; /* 1 = a dotted hop arc from 我 to the chosen venue (js/map-hop.js); 0 = none */
+  --venue-spotlight: 0; /* 1 = the venue page leads with its evidence in large type; 0 = the plain head */
+  --select-tint: var(--select-bg); /* the colour of a chosen filter chip and of the 地图/列表 switch's thumb (jelly: see-through green) */
+  --select-face: none; /* a layer over that colour (jelly: a soft highlight and a denser rim); none = plain */
+  --select-sheen: 0 0 0 0 transparent; /* inner light of those surfaces and of the evidence tiles, a box-shadow; transparent = none */
+  --proof-face: none; /* a layer over the evidence tiles of the venue page (jelly); none = plain */
+  --proof-tint: transparent; /* the colour of the evidence tiles other than 你能吃 (jelly: a faint see-through green) */
+  --jelly-glass: none; /* a filter on what shows through a chosen filter chip (jelly); none = solid */
+
+  /* motion */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --t-fast: 140ms;
+  --t-sheet: 320ms;
+
+  /* map paint (read by js/map.js) */
+  --map-outside: #e2e9dc;
+  --map-land: #eef3ea;
+  --map-green: #b5e3a8;
+  --map-water: #9fd4f5;
+  --map-road: #ffffff;
+  --map-road-casing: #dae4d3;
+  --map-boundary: #c3cebb;
+  --map-label: #5c6359;
+  --map-label-halo: #eef3ea;
+  --map-nomatch: #9aa39a;
+  /* the building model of a venue (js/ui/storefront.js): its walls, its top 3 m (the roof allowance) and roof,
+     its ground floor, the ground floor of the shop's facade, the neighbouring blocks, the round base, and the face of
+     the card it is drawn on (a layer over the paper; none = plain), and the outline of the venue's block */
+  --storefront-wall: #ffffff;
+  --storefront-roof: #d4d4d4;
+  --storefront-floor: #ffe4de;
+  --storefront-shop: #ff4a2e;
+  --storefront-context: #e6e6e6;
+  --storefront-ground: #eaf0e6;
+  --storefront-face: none;
+  --storefront-outline: #141414; /* the thin outline of the venue's block */
+
+  /* pins and markers */
+  --pin-vegan: #3ddc84;
+  --pin-vegan-ink: #141414;
+  --pin-vegetarian: #ffd23f;
+  --pin-vegetarian-ink: #141414;
+  --pin-options: #ffffff;
+  --pin-options-ink: #141414;
+  --pin-size: 44px;
+  --pin-size-selected: 58px;
+  --pin-selected-ring: 0 0 0 3px var(--ink); /* the ring around the selected pin */
+  --pin-selected-ring-options: 0 0 0 2px var(--paper), 0 0 0 5px var(--ink); /* the same for a 有素食选项 pin */
+
+  /* cards and dock shape */
+  --card-bg: #f6f6f6;
+  --card-ring: none;
+  --row-rule: none;
+  --dock-border: none;
+  --dock-radius: 999px;
+  --mine-size: 68px;
+  --mine-icon: 24px;
+  --mine-lift: -22px;
+  --mine-border: 4px solid #ffffff;
+  --mine-radius: 50%; /* the shape of the 忌口卡 key */
+  --mine-width: var(--mine-size); /* the key's width: as wide as tall (a round key) */
+  --mine-flow: column; /* icon above the label (column) or beside it (row) */
+  --mine-on-ring: transparent;
+  --mine-on-bg: #ff4a2e;
+  --mine-on-shadow: 0 8px 18px rgba(20, 20, 20, 0.28);
+  --mine-ink: var(--on-accent); /* the words and mark on the key */
+  --mine-glass: none; /* a filter on what shows through the key (jelly); none = solid */
+  --mine-shine: transparent; /* a white highlight on the key (jelly); transparent = none */
+  --mine-font: var(--fs-xs); /* the size of 忌口卡 on the key */
+  --mine-pad: 0px; /* room above the mark and word on the key, so they sit at the dome's visual middle */
+
+  /* selected state, pressed state, the centre button */
+  --select-bg: #141414;
+  --select-fg: #ffffff;
+  --dock-active-bg: transparent;
+  --press-scale: 0.93;
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --t-pop: 260ms;
+}

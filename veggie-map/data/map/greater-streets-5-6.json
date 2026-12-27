@@ -1,0 +1,21 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","properties":{"c":3,"nm":""},"geometry":{"type":"LineString","coordinates":[[2.54912,49.00468],[2.54908,49.0047]]}},
+{"type":"Feature","properties":{"c":3,"nm":""},"geometry":{"type":"LineString","coordinates":[[2.54908,49.0047],[2.54908,49.00467]]}},
+{"type":"Feature","properties":{"c":3,"nm":""},"geometry":{"type":"LineString","coordinates":[[2.54908,49.0047],[2.54903,49.00473]]}},
+{"type":"Feature","properties":{"c":3,"nm":""},"geometry":{"type":"LineString","coordinates":[[2.54254,49.00426],[2.5425,49.00433],[2.54249,49.00426]]}},
+{"type":"Feature","properties":{"c":3,"nm":""},"geometry":{"type":"LineString","coordinates":[[2.54217,49.0043],[2.54248,49.00416]]}},
+{"type":"Feature","properties":{"c":3,"nm":""},"geometry":{"type":"LineString","coordinates":[[2.5495,49.00478],[2.54908,49.0047]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Route de Service"},"geometry":{"type":"LineString","coordinates":[[2.55796,49.00591],[2.55803,49.00629],[2.55832,49.00656],[2.55859,49.00669]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Route de service"},"geometry":{"type":"LineString","coordinates":[[2.55751,49.00535],[2.55756,49.00411],[2.55801,49.00366],[2.55822,49.00361],[2.55854,49.00376],[2.55856,49.00384],[2.55819,49.00479],[2.55796,49.00591]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Route de service"},"geometry":{"type":"LineString","coordinates":[[2.55682,49.00655],[2.55707,49.00644],[2.55729,49.00627],[2.55747,49.00587]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue Louis Couhé"},"geometry":{"type":"LineString","coordinates":[[2.55473,49.01021],[2.55498,49.00905]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue Louis Couhé"},"geometry":{"type":"LineString","coordinates":[[2.55468,49.0104],[2.55467,49.01047]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue d'Amsterdam"},"geometry":{"type":"LineString","coordinates":[[2.55722,49.00927],[2.55498,49.00905]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue de France"},"geometry":{"type":"LineString","coordinates":[[2.55711,49.00977],[2.55487,49.00955]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue des Vignes"},"geometry":{"type":"LineString","coordinates":[[2.54908,49.00467],[2.54914,49.00443]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue des Vignes"},"geometry":{"type":"LineString","coordinates":[[2.54914,49.00443],[2.54912,49.00468]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue des Vignes"},"geometry":{"type":"LineString","coordinates":[[2.54897,49.0046],[2.54914,49.00443]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue des Vignes"},"geometry":{"type":"LineString","coordinates":[[2.54915,49.00455],[2.54926,49.00469]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue du Pélican"},"geometry":{"type":"LineString","coordinates":[[2.54249,49.00426],[2.54255,49.00398]]}},
+{"type":"Feature","properties":{"c":3,"nm":"Rue du Pélican"},"geometry":{"type":"LineString","coordinates":[[2.54255,49.00398],[2.54254,49.00426]]}}
+]}
