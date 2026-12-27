@@ -1,0 +1,2 @@
+/* Shown when the app asks for the location (route to a venue). */
+"NSLocationWhenInUseUsageDescription" = "Vegeveil uses your location only after you tap: to show you on the map and to give the walking or transit route to a venue.";

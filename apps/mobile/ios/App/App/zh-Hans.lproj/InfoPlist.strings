@@ -1,0 +1,2 @@
+/* 申请定位时显示（到店路线）。 */
+"NSLocationWhenInUseUsageDescription" = "Vegeveil 只在你点按后使用你的位置：在地图上显示你在哪里，并给出到店的步行或公共交通路线。";

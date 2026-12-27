@@ -1,0 +1,2 @@
+/* Affiché quand l'application demande la position (itinéraire vers un lieu). */
+"NSLocationWhenInUseUsageDescription" = "Vegeveil utilise votre position seulement après un appui : pour vous situer sur la carte et donner l'itinéraire à pied ou en transports jusqu'à un lieu.";

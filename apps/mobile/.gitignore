@@ -1,0 +1,16 @@
+node_modules/
+# Copied from veggie-map/dist by "npm run web"; rebuilt, never committed
+www/
+# Signing keys and their passwords
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+keystore.properties
+# Build outputs
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+ios/App/build/
+ios/DerivedData/
