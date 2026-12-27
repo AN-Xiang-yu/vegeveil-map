@@ -1,0 +1,11 @@
+{
+  // App-wide settings. bundleName is a placeholder: register the final one in AppGallery Connect before release.
+  "app": {
+    "bundleName": "app.vegeveil.map",
+    "vendor": "vegeveil",
+    "versionCode": 1000000,
+    "versionName": "1.0.0",
+    "icon": "$media:layered_image",
+    "label": "$string:app_name"
+  }
+}

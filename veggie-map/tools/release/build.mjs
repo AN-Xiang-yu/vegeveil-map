@@ -175,6 +175,30 @@ async function hideSourceMaps(outdir) {
 }
 
 /**
+ * Point each bundled `new URL("./<worker>", import.meta.url)` at the worker's real file: esbuild keeps the string as
+ * written, but the caller lands in chunks/ while the worker entry stays at js/<worker>.
+ * @param {string} outdir The bundle folder.
+ * @returns {Promise<void>} Resolves once the files are rewritten.
+ */
+async function fixWorkerUrls(outdir) {
+  /** @type {string[]} */
+  const files = await listFiles(outdir, (name) => name.endsWith('.js'));
+  for (const file of files) {
+    /** @type {string} */
+    let text = await readFile(file, 'utf8');
+    /** @type {string} */
+    const before = text;
+    for (const name of WORKERS) {
+      /** @type {string} */
+      let rel = path.relative(path.dirname(file), path.join(outdir, 'js', name)).split(path.sep).join('/');
+      if (!rel.startsWith('.')) rel = `./${rel}`;
+      text = text.replaceAll(`new URL("./${name}",import.meta.url)`, `new URL("${rel}",import.meta.url)`);
+    }
+    if (text !== before) await writeFile(file, text, 'utf8');
+  }
+}
+
+/**
  * List every file under a folder, deep, that passes a test.
  * @param {string} dir The folder to walk.
  * @param {(name: string) => boolean} keep Returns true for a file to include, by its base name.
@@ -268,6 +292,7 @@ async function main() {
   await mkdir(DIST, { recursive: true });
   await stageSource(obfuscate);
   await bundle(DIST);
+  await fixWorkerUrls(DIST);
   await hideSourceMaps(DIST);
   await copyAssets();
   await wipe(STAGE);

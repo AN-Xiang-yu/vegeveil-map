@@ -1,0 +1,21 @@
+# Web app copied from veggie-map/dist by scripts/copy-web.mjs; rebuilt, never committed
+/entry/src/main/resources/rawfile/www/
+# DevEco Studio / hvigor outputs and local settings
+/node_modules/
+/oh_modules/
+/entry/oh_modules/
+/.hvigor/
+/build/
+/entry/build/
+/entry/.preview/
+/.idea/
+/local.properties
+/oh-package-lock.json5
+/entry/oh-package-lock.json5
+.cxx/
+# Signing material: certificates, keys, profiles and their passwords
+*.p12
+*.p7b
+*.cer
+*.csr
+material/

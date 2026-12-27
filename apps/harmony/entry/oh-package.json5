@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "Entry module: a full-screen ArkWeb page that serves the bundled web app.",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {}
+}

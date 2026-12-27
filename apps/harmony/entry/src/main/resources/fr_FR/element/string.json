@@ -1,0 +1,8 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "Carte végétarienne du Grand Paris" },
+    { "name": "EntryAbility_desc", "value": "Trouver des adresses végétariennes et véganes dans le Grand Paris" },
+    { "name": "EntryAbility_label", "value": "Vegeveil" },
+    { "name": "location_reason", "value": "Pour afficher les adresses végétariennes près de vous et vous y guider à pied ou en transports en commun." }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "Vegetarian map of Greater Paris" },
+    { "name": "EntryAbility_desc", "value": "Find vegetarian and vegan places in Greater Paris" },
+    { "name": "EntryAbility_label", "value": "Vegeveil" },
+    { "name": "location_reason", "value": "To show the vegetarian places near you and guide you there on foot or by public transport." }
+  ]
+}

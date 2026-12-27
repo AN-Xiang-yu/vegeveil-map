@@ -1,0 +1,8 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "大巴黎素食地图" },
+    { "name": "EntryAbility_desc", "value": "在大巴黎查找素食和纯素餐厅" },
+    { "name": "EntryAbility_label", "value": "Vegeveil" },
+    { "name": "location_reason", "value": "用于显示你附近的素食餐厅，并为你提供步行或公共交通导航。" }
+  ]
+}

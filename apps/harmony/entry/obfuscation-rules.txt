@@ -1,0 +1,4 @@
+# ArkTS obfuscation rules for release builds of the entry module (local names are always obfuscated when enabled).
+# Kept conservative: property, export and file-name obfuscation stay off, because the Web component callbacks
+# and resource lookups rely on system field names. See the "ArkGuard" guide in the HarmonyOS docs.
+-enable-toplevel-obfuscation
