@@ -460,6 +460,7 @@ export const STRINGS = {
   "map.pin.walk": "步行约 {minutes}（{how}）",
   "map.pin.walkDistance": "步行距离 {distance}",
   "map.scope.data": "数据 {day}",
+  "map.scope.info": "数据来源和许可",
   "map.scope.join": "、",
   "map.scope.leadBoth": "店铺和地图",
   "map.scope.leadPlaces": "店铺",

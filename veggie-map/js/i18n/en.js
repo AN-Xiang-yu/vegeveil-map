@@ -460,6 +460,7 @@ export const STRINGS = {
   "map.pin.walk": "about {minutes} on foot ({how})",
   "map.pin.walkDistance": "{distance} on foot",
   "map.scope.data": "Data {day}",
+  "map.scope.info": "Data sources and licences",
   "map.scope.join": ", ",
   "map.scope.leadBoth": "Places and map",
   "map.scope.leadPlaces": "Places",

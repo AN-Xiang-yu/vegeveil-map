@@ -755,92 +755,72 @@ html[data-look="jelly"] .map-pin__dot {
 
 /* ---------- texts around the map ---------- */
 
-/* the scope line (#scope, placed by css/app.css) on a soft backing, line by line: the map shows through a little */
-.map-scope-line {
-  --map-scope-back: color-mix(in srgb, var(--map-label-halo) 92%, transparent);
-  padding: 1px 6px;
-  border-radius: var(--r-s);
-  background: var(--map-scope-back);
-  line-height: 1.75;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
-
-/* one line wherever it fits: the parts keep their size and never break inside; the place (the optional part) carries
-   its separator, is left out on phones and in the short side-card layout, and is cut short with an ellipsis when it
-   stands alone on a line. Where even the rest does not fit (the side card of a phone turned sideways) the parts wrap
-   whole onto a second line instead of being cut off */
+/* the scope corner (#scope, placed by css/app.css): an info button, the short credit beside it until it folds, and
+   the panel with the full sources and licences above them when the button is pressed */
 .map-scope-line {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  max-width: 100%;
-  overflow: hidden;
+  align-items: center;
+  gap: 4px;
   white-space: nowrap;
 }
 
-.map-scope-part,
-.map-scope-sep {
+.map-scope-info {
+  display: inline-grid;
+  place-items: center;
   flex: none;
+  width: 24px;
+  height: 24px;
+  margin: -2px -2px -2px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.map-scope-info:hover,
+.map-scope-info[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--map-label) 12%, transparent);
+}
+
+.map-scope-info:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 1px;
+}
+
+.map-scope-credit a,
+.map-scope-panel a {
+  color: inherit;
+}
+
+/* folded: only the button is left; the credit is one tap away */
+.map-scope-line.is-folded .map-scope-credit {
+  display: none;
+}
+
+.map-scope-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(420px, calc(100vw - 100px));
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--map-label) 18%, transparent);
+  white-space: normal;
+  line-height: 1.5;
+}
+
+.map-scope-panel[hidden] {
+  display: none;
+}
+
+.map-scope-row {
+  display: block;
 }
 
 .map-scope-sep {
   padding: 0 0.3em;
-}
-
-.map-scope-part--place {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.map-scope-part--place .map-scope-sep {
-  display: inline-block;
-}
-
-/* phones: the line keeps the data, the time and the credit, without the place (where distances start from);
-   the plate around it gives the side padding. Below 390px the credit drops its lead words (店铺和地图, 地图) */
-/* the OpenStreetMap credit in full, and its short form for phones (the full credit is on every venue page) */
-.map-scope-short {
-  display: none;
-}
-
-@media (max-width: 599.98px), (max-width: 810.98px) and (min-height: 560px) {
-  .map-scope-line {
-    padding-left: 0;
-    padding-right: 0;
-  }
-
-  .map-scope-part--place {
-    display: none;
-  }
-
-  .map-scope-long {
-    display: none;
-  }
-
-  .map-scope-short {
-    display: inline;
-  }
-
-  /* French and English lead words are longer and would push the credit out of the line: phones keep the credit */
-  html:not(:lang(zh)) .map-scope-lead {
-    display: none;
-  }
-}
-
-@media (max-width: 389.98px) {
-  .map-scope-lead {
-    display: none;
-  }
-}
-
-/* a phone turned sideways: the plate at the top of the narrow map strip keeps the time and the credit */
-@media (min-width: 600px) and (max-height: 559.98px) {
-  .map-scope-part--place {
-    display: none;
-  }
 }
 
 .map-fallback {

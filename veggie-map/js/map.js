@@ -4535,18 +4535,26 @@ function mountTools() {
   });
 }
 
-/** The separator between two parts of the scope line, carried at the end of the part before it. @type {string} */
+/** The separator between two parts of a line of the scope panel. @type {string} */
 const SEP = '<span class="map-scope-sep" aria-hidden="true">·</span>';
+/** The page of OpenStreetMap that gives the copyright and the licence (ODbL) of its data. @type {string} */
+const OSM_COPYRIGHT = 'https://www.openstreetmap.org/copyright';
+/** How long the short credit stays beside the info button after the map opens, in milliseconds. @type {number} */
+const CREDIT_SHOW_MS = 5000;
+/** Whether the short credit is folded into the info button (after CREDIT_SHOW_MS or the first move by hand). @type {boolean} */
+let creditFolded = false;
+/** Whether the panel with the full sources and licences is open. @type {boolean} */
+let scopeOpen = false;
+/** The timer that folds the short credit, or 0 once it has run or before it is set. @type {number} */
+let creditTimer = 0;
 
 /**
- * Fill #scope with one short line: what the data is (大巴黎真实店铺), where distances are measured from and the Paris
- * time, and one credit at the
- * end for the venues and the map: OpenStreetMap (the real venues and the base map outside Paris) and the City of
- * Paris (the base map inside Paris). On a phone it stays on one line: the place (the optional part, marked
- * map-scope-part--place, with its separator inside it) is left out there and in the short side-card layout,
- * "OpenStreetMap contributors" is shortened to "OSM contributors" (the full credit is on every venue page and in 我的),
- * and below 390px the lead words before the credit (店铺和地图, 地图) go too (css/map.css).
- * Parts never break inside; where they cannot share a line they wrap whole, each with the separator after it.
+ * Fill #scope: an info button and, beside it, the short credit "© OpenStreetMap · Ville de Paris" (OpenStreetMap
+ * linked to its copyright page), which folds into the button after CREDIT_SHOW_MS or at the first move of the map by
+ * hand (the OpenStreetMap attribution guidelines allow both). The button opens a panel with the rest: what the data
+ * is (大巴黎真实店铺) and its date, where distances are measured from, the Paris time, and the full credit for the
+ * venues and the map: OpenStreetMap contributors (the real venues and the base map outside Paris) and the City of
+ * Paris (the base map inside Paris), under the ODbL.
  * @param {boolean} withMap False when the map could not be shown; the map credit is then left out.
  * @returns {void}
  */
@@ -4556,47 +4564,61 @@ function mountScope(withMap) {
   if (!scope) return;
   /** @type {string} */
   const day = data.meta.osm && data.meta.osm.base ? data.meta.osm.base.slice(0, 10) : '';
-  /** @type {Array<{text: string, place: boolean}>} */
-  const parts = [
-    { text: t('map.scope.real'), place: false },
-    { text: day ? t('map.scope.data', { day }) : '', place: true },
-    { text: t('map.scope.place', { place: homeLabel() }), place: true },
-    { text: t('map.scope.now', { time: nowParis().label.split(' ').slice(-1)[0] }), place: false },
-  ];
-  /** @type {Array<{text: string, place: boolean}>} */
-  const shown = parts.filter((part) => Boolean(part.text));
-  /* the credit's lead words may be left out on the narrowest phones; the rest of the credit always shows. Without the
-     map only the venues need it. */
-  /** @type {string} */
-  const osmCredit = html`<span class="map-scope-long">© OpenStreetMap contributors</span><span class="map-scope-short">© OSM contributors</span>`;
-  if (withMap) shown.push({ text: html`<span class="map-scope-lead">${t('map.scope.leadBoth')} </span>${osmCredit}${t('map.scope.join')}Ville de Paris${t('map.scope.odbl')}`, place: false });
-  else shown.push({ text: html`<span class="map-scope-lead">${t('map.scope.leadPlaces')} </span>${osmCredit}${t('map.scope.odbl')}`, place: false });
-  /* each part carries the separator after it, so a part that wraps onto a second line never starts with "·" */
   /** @type {string[]} */
-  const items = shown.map((part, index) => html`<span class="map-scope-part${part.place ? ' map-scope-part--place' : ''}">${part.text}${index < shown.length - 1 ? raw(SEP) : ''}</span>`);
-  // the line sits on a soft backing of the label halo, so it stays readable over buildings and place names
-  mount(scope, html`<span class="map-scope-line">${items}</span>`);
-  trimScopeEnds(scope);
+  const facts = [t('map.scope.real'), day ? t('map.scope.data', { day }) : '', t('map.scope.place', { place: homeLabel() }), t('map.scope.now', { time: nowParis().label.split(' ').slice(-1)[0] })].filter(Boolean);
+  /** @type {string} */
+  const osmLink = html`<a href="${OSM_COPYRIGHT}" target="_blank" rel="noopener">© OpenStreetMap contributors<span class="sr-only">${t('a11y.copyright')}</span></a>`;
+  /** @type {string} */
+  const credit = withMap
+    ? html`${t('map.scope.leadBoth')} ${raw(osmLink)}${t('map.scope.join')}Ville de Paris${t('map.scope.odbl')}`
+    : html`${t('map.scope.leadPlaces')} ${raw(osmLink)}${t('map.scope.odbl')}`;
+  /** @type {string} */
+  const short = html`© <a href="${OSM_COPYRIGHT}" target="_blank" rel="noopener">OpenStreetMap<span class="sr-only">${t('a11y.copyright')}</span></a>${withMap ? ' · Ville de Paris' : ''}`;
+  mount(scope, html`
+    <span class="map-scope-line${creditFolded && !scopeOpen ? ' is-folded' : ''}">
+      <button class="map-scope-info" type="button" aria-expanded="${scopeOpen ? 'true' : 'false'}" aria-controls="scope-panel" aria-label="${t('map.scope.info')}" title="${t('map.scope.info')}">${raw(icon('info', { size: 16 }))}</button>
+      <span class="map-scope-credit">${raw(short)}</span>
+    </span>
+    <span class="map-scope-panel" id="scope-panel"${scopeOpen ? '' : ' hidden'}>
+      <span class="map-scope-row">${raw(facts.map((fact, index) => html`<span class="map-scope-part">${fact}${index < facts.length - 1 ? raw(SEP) : ''}</span>`).join(''))}</span>
+      <span class="map-scope-row">${raw(credit)}</span>
+    </span>`);
+  if (!creditTimer && !creditFolded) creditTimer = window.setTimeout(() => foldCredit(), CREDIT_SHOW_MS);
+  if (!scope.dataset.wired) {
+    scope.dataset.wired = '1';
+    on(scope, 'click', '.map-scope-info', () => toggleScope(!scopeOpen));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && scopeOpen) toggleScope(false);
+    });
+  }
 }
 
 /**
- * Hide the separator at the end of each line of the scope line: where the line wraps, the last part of a line would
- * end with a dangling "·" ("大巴黎真实店铺 · 现在 21:44 ·"). The separator keeps its room (visibility), so hiding it
- * never pulls the next part back up.
- * @param {HTMLElement} scope The #scope element.
+ * Open or close the panel of sources and licences, drawing #scope again and keeping the keyboard focus on the info
+ * button (the redraw replaces it).
+ * @param {boolean} open True to open the panel, false to close it.
  * @returns {void}
  */
-function trimScopeEnds(scope) {
-  /** @type {HTMLElement[]} */
-  const parts = qsa('.map-scope-part', scope).filter((part) => part.offsetParent !== null);
-  parts.forEach((part, index) => {
-    /** @type {HTMLElement | null} */
-    const sep = part.querySelector('.map-scope-sep');
-    if (!sep) return;
-    /** @type {HTMLElement | undefined} */
-    const next = parts[index + 1];
-    sep.style.visibility = !next || next.offsetTop > part.offsetTop + 2 ? 'hidden' : '';
-  });
+function toggleScope(open) {
+  scopeOpen = open;
+  mountScope(!mapEl || mapEl.dataset.state !== 'failed');
+  /** @type {HTMLElement | null} */
+  const button = qs('#scope .map-scope-info');
+  if (button) button.focus();
+}
+
+/**
+ * Fold the short credit into the info button and close the panel: after CREDIT_SHOW_MS, or when the user moves the
+ * map by hand. The full credit stays one tap away, behind the button.
+ * @returns {void}
+ */
+function foldCredit() {
+  if (creditTimer) window.clearTimeout(creditTimer);
+  creditTimer = 0;
+  if (creditFolded && !scopeOpen) return;
+  creditFolded = true;
+  scopeOpen = false;
+  mountScope(!mapEl || mapEl.dataset.state !== 'failed');
 }
 
 /**
@@ -4768,6 +4790,7 @@ function startMap() {
     if (!tidying) homing = false;
     if (event && event.originalEvent) {
       handMove = true;
+      foldCredit();
       tapsQuiet = 0;
       restBuildings(false);
     }
