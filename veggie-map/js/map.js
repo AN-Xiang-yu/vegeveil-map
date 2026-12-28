@@ -220,6 +220,13 @@ const REAL_PIN_SPACING = 34;
 /** From this zoom on, a real venue that only has vegetarian options may get a DOM pin too; below it, a dot. @type {number} */
 const OPTIONS_PIN_ZOOM = 14.5;
 /**
+ * From this zoom on, places with only vegetarian options also get DOM pins, but only in the slots that vegan and
+ * vegetarian places leave under the pin cap: the sparse suburbs of 92, 93 and 94 are not left with dots only, while
+ * dense Paris, where vegan and vegetarian places fill the cap, keeps them as dots until OPTIONS_PIN_ZOOM.
+ * @type {number}
+ */
+const OPTIONS_SPARSE_ZOOM = 11.5;
+/**
  * The colours of the GPU dots, read from the same tokens as the pins: [key, token, fallback token].
  * @type {Array<[DotKey, string, string]>}
  */
@@ -3789,7 +3796,7 @@ function feedDots(rows) {
  * Choose the real venues that get a DOM pin besides the selected, highlighted and marked ones: those in the free part
  * of the map, best rank first (realRank), then nearest the middle of the free part, at most pinCapAt(zoom) and never
  * two closer than REAL_PIN_SPACING on screen (the lower-ranked one stays a dot). Places with only
- * vegetarian options qualify from OPTIONS_PIN_ZOOM on; a place OpenStreetMap marks as unfit stays a grey dot, and a
+ * vegetarian options qualify from OPTIONS_PIN_ZOOM on, or from OPTIONS_SPARSE_ZOOM on in the slots the others leave free; a place OpenStreetMap marks as unfit stays a grey dot, and a
  * new place of Overture stays a hollow ring (js/map-pending.js).
  * @param {VenueRow[]} rows The listed real venues with a place.
  * @returns {VenueRow[]} The chosen rows, in the order of the result list.
@@ -3806,16 +3813,30 @@ function pickPinned(rows) {
   const midY = (free.top + free.bottom) / 2;
   /** @type {Array<{row: VenueRow, index: number, rank: number, far: number}>} */
   const seen = [];
+  /** @type {Array<{row: VenueRow, index: number, rank: number, far: number}>} */
+  const optionsOnly = [];
   rows.forEach((row, index) => {
     if (row.fit && row.fit.level === 'no') return;
     if (isPending(row.venue)) return;
-    if (row.venue.kind === 'options' && zoom < OPTIONS_PIN_ZOOM) return;
+    if (row.venue.kind === 'options' && zoom < OPTIONS_SPARSE_ZOOM) return;
     /** @type {Pixel | null} */
     const at = project(mercX(row.venue.lon), mercY(row.venue.lat));
     if (!at || at.x < free.left || at.x > free.right || at.y < free.top || at.y > free.bottom) return;
-    seen.push({ row, index, rank: realRank(row), far: Math.hypot(at.x - midX, at.y - midY) });
+    /** @type {{row: VenueRow, index: number, rank: number, far: number}} */
+    const entry = { row, index, rank: realRank(row), far: Math.hypot(at.x - midX, at.y - midY) };
+    (row.venue.kind === 'options' ? optionsOnly : seen).push(entry);
   });
-  seen.sort((a, b) => b.rank - a.rank || a.far - b.far);
+  /** @type {(a: {rank: number, far: number}, b: {rank: number, far: number}) => number} */
+  const byRank = (a, b) => b.rank - a.rank || a.far - b.far;
+  if (zoom >= OPTIONS_PIN_ZOOM) {
+    seen.push(...optionsOnly);
+    seen.sort(byRank);
+  } else {
+    /* below OPTIONS_PIN_ZOOM, places with only options take the slots the vegan and vegetarian ones leave free:
+       none in dense Paris, where those fill the cap, and the nearest ones in the sparse suburbs */
+    seen.sort(byRank);
+    seen.push(...optionsOnly.sort(byRank));
+  }
   /* the user's figure and its label 我 need a clear patch: a place with only options there stays a dot
      (its jelly bead), so the label is not pushed away by a crowd of pins */
   /** @type {Pixel | null} */
