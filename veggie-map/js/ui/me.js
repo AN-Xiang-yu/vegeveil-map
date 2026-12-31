@@ -3,7 +3,7 @@
  * of what the app shows, sources and licences, and clearing what this device keeps.
  * Each part is its own block and is drawn again when the state keys it shows change.
  */
-import { data, state, set, subscribe, mineKeeps, dietFit, venueOf, clearSaved, distanceOf, openState, minutesLeft, FAR_WALK, hereIsReal } from '../store.js';
+import { data, state, set, subscribe, dietFit, venueOf, clearSaved, distanceOf, openState, minutesLeft, FAR_WALK, hereIsReal } from '../store.js';
 import { registerScreen, openOverlay, showVenue, toast, LOOKS, setLook, guardTaps, setLanguage } from '../shell.js';
 import { t, tn, currentLang, LANGS, LANG_NAMES, LANG_TAGS } from '../i18n.js';
 import { KIND, BASE, AVOID_OPTIONS, profileLine, wayWords } from '../labels.js';
@@ -16,11 +16,10 @@ import { checkTally, CONFIRMS_NEEDED } from '../trust.js';
  * @typedef {import('../store.js').Venue} Venue
  * @typedef {import('../store.js').Profile} Profile
  * @typedef {{name: string, by: string, date: string, url: string}} Dataset
- * @typedef {{venues: number, venueTotal: number}} Reach
- * @typedef {{name: string, keys: string[], draw: () => string}} Block
+ * @typedef {{name: string, keys: string[], draw: () => string, page: 'main' | 'settings'}} Block
  * @typedef {{root: HTMLElement | null, visible: boolean, clearing: boolean, mapOpen: boolean,
  *   lookState: 'idle' | 'loading' | 'ready' | 'failed', lookTokens: Record<string, Record<string, string>>,
- *   datasets: Dataset[], datasetsRead: boolean}} Ui
+ *   datasets: Dataset[], datasetsRead: boolean, page: 'main' | 'settings'}} Ui
  */
 
 /**
@@ -79,6 +78,7 @@ const ui = {
   lookTokens: {},
   datasets: DATASETS,
   datasetsRead: false,
+  page: 'main',
 };
 
 /**
@@ -88,15 +88,17 @@ const ui = {
  * @type {Block[]}
  */
 const BLOCKS = [
-  { name: 'id', keys: [], draw: idMarkup },
-  { name: 'saved', keys: ['saved', 'profile', 'here'], draw: savedMarkup },
-  { name: 'help', keys: ['myChecks', 'myFeedback'], draw: helpMarkup },
-  /* 语言 first among the settings: someone who cannot read the page needs it most */
-  { name: 'lang', keys: [], draw: langMarkup },
-  { name: 'look', keys: [], draw: lookMarkup },
-  { name: 'about', keys: ['here'], draw: aboutMarkup },
-  { name: 'sources', keys: [], draw: sourcesMarkup },
-  { name: 'reset', keys: [], draw: resetMarkup },
+  { name: 'id', keys: [], draw: idMarkup, page: 'main' },
+  { name: 'saved', keys: ['saved', 'profile', 'here'], draw: savedMarkup, page: 'main' },
+  /* 语言 stays on the first page: someone who cannot read the page needs it most */
+  { name: 'lang', keys: [], draw: langMarkup, page: 'main' },
+  { name: 'more', keys: [], draw: moreMarkup, page: 'main' },
+  { name: 'look', keys: [], draw: lookMarkup, page: 'settings' },
+  { name: 'help', keys: ['myChecks', 'myFeedback'], draw: helpMarkup, page: 'settings' },
+  { name: 'about', keys: [], draw: aboutMarkup, page: 'settings' },
+  { name: 'privacy', keys: [], draw: privacyMarkup, page: 'settings' },
+  { name: 'sources', keys: [], draw: sourcesMarkup, page: 'settings' },
+  { name: 'reset', keys: [], draw: resetMarkup, page: 'settings' },
 ];
 
 /**
@@ -155,21 +157,6 @@ function profileOf() {
 }
 
 /**
- * Count the venues whose diet tags may suit the saved dietary profile.
- * @returns {Reach} The venues that may suit it, and all venues.
- */
-function reach() {
-  /** @type {Reach} */
-  const result = { venues: 0, venueTotal: data.venues.length };
-  /** @type {Profile} */
-  const profile = profileOf();
-  for (const venue of data.venues) {
-    if (mineKeeps(venue, profile)) result.venues += 1;
-  }
-  return result;
-}
-
-/**
  * Let an element pop once, as feedback for something that was just chosen or changed.
  * The stylesheet animates elements that carry data-pop; under reduced motion nothing moves.
  * @param {Element | null} node The element to mark.
@@ -193,17 +180,8 @@ function titleMarkup(text, id) {
 }
 
 /**
- * Say in one line how much may suit the saved dietary profile.
- * @param {Reach} fit The counts to put into words.
- * @returns {string} For example "可能适合你的 57 / 2189 家店（按店家的素食标注）"; empty when no venues are loaded.
- */
-function fitWords(fit) {
-  return fit.venueTotal ? t('me.fitReal', { n: fit.venues, total: fit.venueTotal }) : '';
-}
-
-/**
  * Build the head block: the user (a vegetable figure, no account), the dietary profile and the two ways to use it.
- * The block is drawn once; paintProfile() keeps its two profile lines up to date.
+ * The block is drawn once; paintProfile() keeps its profile line up to date.
  * @returns {string} Markup of the block.
  */
 function idMarkup() {
@@ -212,12 +190,10 @@ function idMarkup() {
       <span class="avatar me-id__avatar">${raw(avatar(SELF_FACE.kind, SELF_FACE.bg, 76))}</span>
       <div class="grow">
         <p class="title-l truncate">${t('me.self')}</p>
-        <p class="small muted truncate">${t('me.localOnly')}</p>
       </div>
     </div>
     ${titleMarkup(t('me.diet'))}
     <p class="me-diet" data-me-diet>${profileLine(profileOf())}</p>
-    <p class="me-fit" data-me-fit>${fitWords(reach())}</p>
     <div class="me-acts">
       <button class="btn" type="button" data-me-act="profile" data-focus="profile">${t('list.editDiet')}</button>
       <button class="btn" type="button" data-me-act="card" data-focus="card">${t('dock.card')}</button>
@@ -251,7 +227,7 @@ function venueMarkup(id) {
         <span class="me-venue__name">${venue.name}</span>
         <span class="me-venue__facts">
           ${kind ? html`<span class="tag tag--${kind.mark}">${kind.label}</span>` : ''}
-          <span class="me-venue__fit" data-ok="${String(fit.level === 'fits')}">${fit.short}</span>
+          ${fit.short && (!kind || fit.short !== kind.label) ? html`<span class="me-venue__fit" data-ok="${String(fit.level === 'fits')}">${fit.short}</span>` : ''}
         </span>
         <span class="me-venue__more">${raw(venueFacts(venue))}</span>
       </button>
@@ -327,9 +303,33 @@ function aboutMarkup() {
     <ul class="me-points">
       <li>${t('me.about.real1')}</li>
       <li>${t('me.about.real2')}</li>
-      <li>${t('me.about.real3')}</li>
-      <li>${t('me.about.local')}</li>
     </ul>`;
+}
+
+/**
+ * Build the privacy block: what stays on this device and how the position is used.
+ * @returns {string} Markup of the block.
+ */
+function privacyMarkup() {
+  return html`
+    ${titleMarkup(t('me.privacy'))}
+    <ul class="me-points">
+      <li>${t('me.about.local')}</li>
+      <li>${t('me.about.real3')}</li>
+    </ul>`;
+}
+
+/**
+ * Build the one row that opens the 设置与关于 page (looks, help, about, privacy, sources and licences, clearing the
+ * data of this device).
+ * @returns {string} Markup of the row.
+ */
+function moreMarkup() {
+  return html`
+    <button class="me-more" type="button" data-me-act="settings" data-focus="settings" aria-controls="me-settings" aria-expanded="false">
+      <span class="me-more__text">${t('me.settings')}</span>
+      <span class="me-more__go" aria-hidden="true">${raw(icon('next', { size: 18 }))}</span>
+    </button>`;
 }
 
 /**
@@ -670,22 +670,19 @@ function paintChoices() {
 }
 
 /**
- * Bring the dietary line and the count under it in line with the saved profile without drawing the block again:
- * the two buttons under them stay the same elements, so focus can return to the one that opened the editor.
- * The count pops once when it changed.
+ * Bring the dietary line in line with the saved profile without drawing the block again: the two buttons under it
+ * stay the same elements, so focus can return to the one that opened the editor. The line pops once when it changed.
  * @returns {void}
  */
 function paintProfile() {
   /** @type {HTMLElement | null} */
   const diet = ui.root ? qs('[data-me-diet]', ui.root) : null;
-  /** @type {HTMLElement | null} */
-  const fit = ui.root ? qs('[data-me-fit]', ui.root) : null;
+  if (!diet) return;
   /** @type {string} */
-  const words = fitWords(reach());
-  if (diet) diet.textContent = profileLine(profileOf());
-  if (!fit || fit.textContent === words) return;
-  fit.textContent = words;
-  pop(fit);
+  const line = profileLine(profileOf());
+  if (diet.textContent === line) return;
+  diet.textContent = line;
+  pop(diet);
 }
 
 /**
@@ -743,12 +740,15 @@ function onAct(_event, target) {
   else if (act === 'venue') showVenue(id);
   else if (act === 'unsave') dropVenue(id);
   else if (act === 'lang') setLanguage(id);
+  else if (act === 'settings') showPage('settings');
+  else if (act === 'back') showPage('main');
   else if (act === 'datasets') {
     ui.mapOpen = !ui.mapOpen;
     redraw('sources', 'datasets');
   } else if (act === 'clear') {
     ui.clearing = true;
     redraw('reset', 'clear-no');
+    bringConfirmUp();
   } else if (act === 'clear-no') {
     ui.clearing = false;
     redraw('reset', 'clear');
@@ -767,6 +767,54 @@ function onLook(_event, target) {
 }
 
 /**
+ * Show the first page of 我的 or the 设置与关于 page, and move focus to its heading (back on the first page: to the
+ * row that opened the settings). Leaving the settings drops an open confirm step.
+ * @param {'main' | 'settings'} page The page to show.
+ * @returns {void}
+ */
+function showPage(page) {
+  if (!ui.root) return;
+  ui.page = page;
+  for (const node of qsa('[data-me-page]', ui.root)) node.hidden = node.dataset.mePage !== page;
+  /** @type {HTMLElement | null} */
+  const row = qs('[data-me-act="settings"]', ui.root);
+  if (row) row.setAttribute('aria-expanded', String(page === 'settings'));
+  if (page === 'main' && ui.clearing) {
+    ui.clearing = false;
+    redraw('reset');
+  }
+  /** @type {Element | null} */
+  const scroller = ui.root.closest('.panel__body');
+  if (scroller) scroller.scrollTop = 0;
+  /** @type {HTMLElement | null} */
+  const target = page === 'settings' ? qs('[data-me-sub-top]', ui.root) : row;
+  if (target) target.focus({ preventScroll: page === 'settings' });
+}
+
+/**
+ * Let Esc leave the 设置与关于 page, as a dialog would close.
+ * @param {KeyboardEvent} event The key event.
+ * @returns {void}
+ */
+function onKey(event) {
+  if (event.key !== 'Escape' || ui.page !== 'settings' || event.defaultPrevented) return;
+  event.preventDefault();
+  showPage('main');
+}
+
+/**
+ * Scroll the confirm step of 清除本机数据 into view, clear of the dock that floats over the bottom of the screen (its
+ * scroll-margin in css/me.css keeps it above the dock).
+ * @returns {void}
+ */
+function bringConfirmUp() {
+  /** @type {HTMLElement | null} */
+  const box = ui.root ? qs('.me-confirm', ui.root) : null;
+  if (!box) return;
+  requestAnimationFrame(() => box.scrollIntoView({ block: 'end', behavior: reducedMotion() ? 'auto' : 'smooth' }));
+}
+
+/**
  * Draw the screen once.
  * @param {HTMLElement} root The view element, #view-me.
  * @returns {void}
@@ -775,9 +823,19 @@ function mountScreen(root) {
   ui.root = root;
   root.classList.add('me');
   mount(root, html`
-    <div class="page-head"><h1 class="title-xl" tabindex="-1" data-me-top>${t('tab.me')}</h1></div>
-    ${BLOCKS.map((block) => html`<div class="me-block" data-block="${block.name}">${block.draw()}</div>`)}`);
+    <div class="me-page" data-me-page="main">
+      <div class="page-head"><h1 class="title-xl" tabindex="-1" data-me-top>${t('tab.me')}</h1></div>
+      ${BLOCKS.filter((block) => block.page === 'main').map((block) => html`<div class="me-block" data-block="${block.name}">${block.draw()}</div>`)}
+    </div>
+    <div class="me-page" id="me-settings" data-me-page="settings" hidden>
+      <div class="page-head me-sub-head">
+        <button class="icon-btn icon-btn--soft" type="button" aria-label="${t('me.back')}" data-me-act="back" data-focus="back">${raw(icon('back'))}</button>
+        <h1 class="title-xl" tabindex="-1" data-me-sub-top>${t('me.settings')}</h1>
+      </div>
+      ${BLOCKS.filter((block) => block.page === 'settings').map((block) => html`<div class="me-block" data-block="${block.name}">${block.draw()}</div>`)}
+    </div>`);
   on(root, 'click', '[data-me-act]', onAct);
+  root.addEventListener('keydown', onKey);
   on(root, 'change', '.me-pick__input', onLook);
   loadLooks();
   loadDatasets();
@@ -797,11 +855,12 @@ function showScreen() {
 }
 
 /**
- * Called when the screen leaves the view: drop the confirm step when it was left open.
+ * Called when the screen leaves the view: go back to the first page and drop the confirm step when it was left open.
  * @returns {void}
  */
 function hideScreen() {
   ui.visible = false;
+  if (ui.page === 'settings') showPage('main');
   if (ui.clearing) {
     ui.clearing = false;
     redraw('reset');

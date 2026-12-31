@@ -30,17 +30,13 @@
   font-weight: var(--w-strong);
 }
 
-.me-fit {
+.me-diet {
   width: fit-content;
-  margin-top: 2px;
-  color: var(--fit-text);
-  font-weight: var(--w-heavy);
-  font-variant-numeric: tabular-nums;
   transform-origin: left center;
 }
 
-/* the count pops once when a saved profile changed it */
-.me-fit[data-pop] {
+/* the line pops once when a saved profile changed it */
+.me-diet[data-pop] {
   animation: me-pop var(--t-pop) var(--ease-spring);
 }
 
@@ -109,6 +105,8 @@
 }
 
 .me-confirm {
+  /* scrolled into view above the dock that floats over the bottom of the screen */
+  scroll-margin-bottom: calc(var(--dock-h) + var(--dock-gap) + 24px);
   margin-top: 10px;
   padding: 12px 14px 14px;
   border-radius: var(--r-m);
@@ -413,4 +411,35 @@
   display: inline;
   padding: 15px 0;
   color: var(--ink);
+}
+
+/* the one row that opens 设置与关于 */
+.me-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: var(--paper-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-l);
+  font-weight: var(--w-strong);
+  text-align: start;
+  cursor: pointer;
+}
+
+.me-more__go {
+  display: inline-flex;
+  color: var(--ink-2);
+}
+
+.me-sub-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
