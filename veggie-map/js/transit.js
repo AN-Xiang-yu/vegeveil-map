@@ -747,10 +747,12 @@ function earliestTrip(p, i, ready) {
  * @param {number} depart Departure from the start, seconds after the query day's midnight.
  * @param {number} [maxTransfers] Most changes of train (default MAX_TRANSFERS).
  * @param {boolean} [railOnly] True to leave the buses out of the search.
+ * @param {{best?: Float64Array}} [keep] When given, receives the earliest arrival at every stop (seconds; Infinity
+ *   where none), for the one-to-many use of arrivalsFrom().
  * @returns {Found[]} The Pareto-best journeys, one per number of rides that arrives earlier than all journeys with
  *   fewer rides, fewest rides first; arrival is at the end (after the last walk).
  */
-export function searchStops(access, egress, depart, maxTransfers = MAX_TRANSFERS, railOnly = false) {
+export function searchStops(access, egress, depart, maxTransfers = MAX_TRANSFERS, railOnly = false, keep = undefined) {
   if (!net) return [];
   /** @type {Network} */
   const n = net;
@@ -900,6 +902,7 @@ export function searchStops(access, egress, depart, maxTransfers = MAX_TRANSFERS
       found.push({ round: k, arrive: bestEnd, stop: bestStop, steps: unwind(k, bestStop, label, walkFrom, kind) });
     }
   }
+  if (keep) keep.best = best;
   return found;
 }
 
@@ -959,13 +962,15 @@ function straight(lon1, lat1, lon2, lat2) {
  * Give the walking distance between a place and a stop: along the streets when known, else straight times DETOUR.
  * @param {Place} place The start or end of the journey (the street search grows from it).
  * @param {number} stop The stop.
+ * @param {boolean} [streets] False to take the straight line times DETOUR even when the street network is there
+ *   (quicker, for ranking many places at once).
  * @returns {{meters: number, street: boolean}} Metres, and whether they follow the streets.
  */
-function walkToStop(place, stop) {
+function walkToStop(place, stop, streets = true) {
   if (!net) return { meters: Infinity, street: false };
   /** @type {number} */
   const flat = straight(place.lon, place.lat, net.stopLon[stop], net.stopLat[stop]);
-  if (walkNetReady()) {
+  if (streets && walkNetReady()) {
     /** @type {number} */
     const along = streetMetres(place, { lon: net.stopLon[stop], lat: net.stopLat[stop] });
     if (Number.isFinite(along)) return { meters: along, street: true };
@@ -977,9 +982,10 @@ function walkToStop(place, stop) {
  * Find the stops within ACCESS_RADIUS of a place and the walk to each: every rail stop, and of the bus stops, nearest
  * first, only those where a bus pattern stops that no nearer bus stop kept already has, at most ACCESS_BUS_MAX.
  * @param {Place} place The start or end of the journey.
+ * @param {boolean} [streets] False to measure the walks as the straight line times DETOUR (see walkToStop).
  * @returns {Link[]} The stops, nearest walk first.
  */
-export function nearbyStops(place) {
+export function nearbyStops(place, streets = true) {
   if (!net) return [];
   /** @type {Network} */
   const n = net;
@@ -1010,7 +1016,7 @@ export function nearbyStops(place) {
       buses += 1;
     }
     /** @type {{meters: number, street: boolean}} */
-    const walk = walkToStop(place, stop);
+    const walk = walkToStop(place, stop, streets);
     links.push({ stop, meters: walk.meters, secs: (walk.meters / WALK_SPEED) * 60, street: walk.street });
   }
   return links.sort((a, b) => a.secs - b.secs || a.stop - b.stop);
@@ -1251,6 +1257,447 @@ export function planTrip(from, to, departMinutes) {
   /** @type {Journey} */
   const chosen = options.find((j) => j.arrive - fastest.arrive <= FEWER_CHANGES_SLACK) || fastest;
   return { ...chosen, options, walk: walkable ? walk : null, suggestWalk: walkable && walk.arrive <= chosen.arrive, ...about };
+}
+
+/* ---------- one-to-many searches for the planner (js/planner/): arrivals at many places, last departures home ---------- */
+
+/**
+ * @typedef {{stop: number, secs: number}} StopWalk A stop and a walk to or from it (seconds).
+ * @typedef {{latest: Float64Array, round: Int8Array, tau: Float64Array[], kind: Uint8Array[], label: Int32Array[],
+ *   walkTo: Int32Array[], deadline: number}} Backward The result of latestDepartures(): the latest departure from every
+ *   stop that still reaches the end by the deadline (seconds after the query day's midnight; -Infinity where none), the
+ *   round it was found in, and the labels to read the journey back.
+ * @typedef {{route: Route, headsign: string, board: StopTime, alight: StopTime}} HomeRide One ride of a way home.
+ * @typedef {{leave: number, second: number | null, rides: HomeRide[], arrive: number, walkFirst: number}} HomeWay The
+ *   last way home from a place: leave (minutes after the query day's midnight) is the latest moment to set off on foot,
+ *   second the same for the trip before the last one on the first line (null when the timetable has none that day),
+ *   rides in order, arrive at the end, and the walk to the first stop (minutes).
+ */
+
+/** The reverse walks between stations of the network decoded last (walks into each stop), made when first needed. @type {{of: Network | null, start: Int32Array, from: Int32Array, secs: Int32Array}} */
+let reverseWalks = { of: null, start: new Int32Array(0), from: new Int32Array(0), secs: new Int32Array(0) };
+/** The patterns of Noctilien night buses of the network decoded last (1 for a night pattern). @type {{of: Network | null, night: Uint8Array}} */
+let nightPatterns = { of: null, night: new Uint8Array(0) };
+
+/**
+ * Give the walks between stations into every stop (the feed's walks turned round), built once per decoded network.
+ * @param {Network} n The network.
+ * @returns {{start: Int32Array, from: Int32Array, secs: Int32Array}} For stop s, the walks from from[j] taking secs[j]
+ *   seconds, j from start[s] to start[s + 1] - 1.
+ */
+function walksInto(n) {
+  if (reverseWalks.of === n) return reverseWalks;
+  /** @type {number} */
+  const count = n.stopName.length;
+  /** @type {Int32Array} */
+  const start = new Int32Array(count + 1);
+  for (/** @type {number} */ let s = 0; s < count; s += 1) {
+    for (/** @type {number} */ let j = n.footStart[s]; j < n.footStart[s + 1]; j += 1) start[n.footTo[j] + 1] += 1;
+  }
+  for (/** @type {number} */ let s = 0; s < count; s += 1) start[s + 1] += start[s];
+  /** @type {Int32Array} */
+  const fill = start.slice(0, count);
+  /** @type {Int32Array} */
+  const from = new Int32Array(start[count]);
+  /** @type {Int32Array} */
+  const secs = new Int32Array(start[count]);
+  for (/** @type {number} */ let s = 0; s < count; s += 1) {
+    for (/** @type {number} */ let j = n.footStart[s]; j < n.footStart[s + 1]; j += 1) {
+      /** @type {number} */
+      const at = fill[n.footTo[j]];
+      from[at] = s;
+      secs[at] = n.footSecs[j];
+      fill[n.footTo[j]] += 1;
+    }
+  }
+  reverseWalks = { of: n, start, from, secs };
+  return reverseWalks;
+}
+
+/**
+ * Mark the patterns of Noctilien night buses (route mode "night"), built once per decoded network.
+ * @param {Network} n The network.
+ * @returns {Uint8Array} 1 for a night-bus pattern, by pattern.
+ */
+function nightOf(n) {
+  if (nightPatterns.of === n) return nightPatterns.night;
+  /** @type {Uint8Array} */
+  const night = new Uint8Array(n.patRoute.length);
+  for (/** @type {number} */ let p = 0; p < night.length; p += 1) night[p] = n.routes[n.patRoute[p]] && n.routes[n.patRoute[p]].mode === 'night' ? 1 : 0;
+  nightPatterns = { of: n, night };
+  return night;
+}
+
+/**
+ * Find the latest trip of a pattern that reaches one of its stops at or before a time, on the day before, the day
+ * itself or the day after, as far as the pattern runs on those days.
+ * @param {number} p The pattern.
+ * @param {number} i The stop, counted along the pattern.
+ * @param {number} latest The latest arrival wanted, seconds after the query day's midnight.
+ * @returns {{trip: number, day: number, arr: number} | null} The trip, its day offset and its arrival there; null when
+ *   none arrives in time.
+ */
+function latestTrip(p, i, latest) {
+  if (!net) return null;
+  /** @type {number} */
+  const count = net.patTrips[p];
+  /** @type {number} */
+  const days = net.patDays[p];
+  /** @type {{trip: number, day: number, arr: number} | null} */
+  let best = null;
+  for (const day of OFFSETS) {
+    if (!(days & (1 << (day + 1)))) continue;
+    /** @type {number} */
+    const want = latest - day * DAY;
+    /** @type {number} */
+    let lo = 0;
+    /** @type {number} */
+    let hi = count;
+    while (lo < hi) {
+      /** @type {number} */
+      const mid = (lo + hi) >> 1;
+      if (timeAt(p, mid, i, 0) <= want) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0) {
+      /** @type {number} */
+      const arr = timeAt(p, lo - 1, i, 0) + day * DAY;
+      if (!best || arr > best.arr) best = { trip: lo - 1, day, arr };
+    }
+  }
+  return best;
+}
+
+/**
+ * Run RAPTOR backwards from the stops near the end of a journey (a home stop): for every stop of the network, the
+ * latest departure that still reaches the end by the deadline, in one search ("one to many"). Noctilien night buses
+ * are left out by default: the planner names them as a warning only, never as the way home.
+ * @param {StopWalk[]} egress The stops the end is reached from and the walk from each to the end (seconds).
+ * @param {number} deadline The latest arrival at the end, seconds after the query day's midnight.
+ * @param {{maxTransfers?: number, night?: boolean, railOnly?: boolean}} [options] Most changes (default
+ *   MAX_TRANSFERS), night true to let night buses in, railOnly true to leave every bus out.
+ * @returns {Backward | null} The latest departures and their labels; null before the timetable has loaded.
+ */
+export function latestDepartures(egress, deadline, options = {}) {
+  if (!net) return null;
+  /** @type {Network} */
+  const n = net;
+  /** @type {number} */
+  const stopCount = n.stopName.length;
+  /** @type {number} */
+  const rounds = (options.maxTransfers === undefined ? MAX_TRANSFERS : options.maxTransfers) + 1;
+  /** @type {Uint8Array} */
+  const night = nightOf(n);
+  /** @type {{start: Int32Array, from: Int32Array, secs: Int32Array}} */
+  const into = walksInto(n);
+  /** @type {Float64Array[]} */
+  const tau = [];
+  /** @type {Float64Array[]} */
+  const rideTau = [];
+  /** @type {Uint8Array[]} */
+  const kind = [];
+  /** @type {Int32Array[]} */
+  const label = [];
+  /** @type {Int32Array[]} */
+  const walkTo = [];
+  /** @type {Float64Array} */
+  const latest = new Float64Array(stopCount).fill(-Infinity);
+  /** @type {Int8Array} */
+  const round = new Int8Array(stopCount).fill(-1);
+  for (/** @type {number} */ let k = 0; k <= rounds; k += 1) {
+    tau.push(new Float64Array(stopCount).fill(-Infinity));
+    rideTau.push(new Float64Array(stopCount).fill(-Infinity));
+    kind.push(new Uint8Array(stopCount));
+    label.push(new Int32Array(stopCount * 5));
+    walkTo.push(new Int32Array(stopCount * 2));
+  }
+  /** @type {Set<number>} */
+  let marked = new Set();
+  for (const e of egress) {
+    /** @type {number} */
+    const at = deadline - e.secs;
+    if (at > tau[0][e.stop]) {
+      tau[0][e.stop] = at;
+      kind[0][e.stop] = KIND.ACCESS;
+      if (at > latest[e.stop]) {
+        latest[e.stop] = at;
+        round[e.stop] = 0;
+      }
+      marked.add(e.stop);
+    }
+  }
+  for (/** @type {number} */ let k = 1; k <= rounds && marked.size; k += 1) {
+    /* the patterns through the stops improved last round, each from its last such stop */
+    /** @type {Map<number, number>} */
+    const queue = new Map();
+    for (const s of marked) {
+      for (/** @type {number} */ let j = n.atStart[s]; j < n.atStart[s + 1]; j += 1) {
+        /** @type {number} */
+        const p = n.atPattern[j];
+        if ((options.railOnly && n.patBus[p]) || (!options.night && night[p])) continue;
+        /** @type {number | undefined} */
+        const known = queue.get(p);
+        if (known === undefined || n.atIndex[j] > known) queue.set(p, n.atIndex[j]);
+      }
+    }
+    /** @type {Set<number>} */
+    const rideMarked = new Set();
+    /** @type {Float64Array} */
+    const prev = tau[k - 1];
+    /** @type {Uint8Array} */
+    const prevKind = kind[k - 1];
+    for (const [p, last] of queue) {
+      /** @type {number} */
+      const base = n.patStart[p];
+      /** @type {number} */
+      let trip = -1;
+      /** @type {number} */
+      let day = 0;
+      /** @type {number} */
+      let alightAt = -1;
+      for (/** @type {number} */ let i = last; i >= 0; i -= 1) {
+        /** @type {number} */
+        const s = n.patStops[base + i];
+        /** @type {number} */
+        const flags = n.patFlags[base + i];
+        if (trip >= 0 && !(flags & NO_BOARD)) {
+          /** @type {number} */
+          const dep = timeAt(p, trip, i, 1) + day * DAY;
+          if (dep > latest[s]) {
+            latest[s] = dep;
+            round[s] = k;
+            tau[k][s] = dep;
+            rideTau[k][s] = dep;
+            kind[k][s] = KIND.RIDE;
+            label[k].set([p, trip, day, i, alightAt], s * 5);
+            rideMarked.add(s);
+          }
+        }
+        if (prev[s] > -Infinity && !(flags & NO_ALIGHT)) {
+          /** @type {number} */
+          const by = prev[s] - (prevKind[s] === KIND.RIDE ? n.change[s] : 0);
+          /** @type {number} */
+          const current = trip >= 0 ? timeAt(p, trip, i, 0) + day * DAY : -Infinity;
+          if (by > current) {
+            /** @type {{trip: number, day: number, arr: number} | null} */
+            const next = latestTrip(p, i, by);
+            if (next && next.arr > current) {
+              trip = next.trip;
+              day = next.day;
+              alightAt = i;
+            }
+          }
+        }
+      }
+    }
+    /* walks between stations into the stops left by a ride this round */
+    /** @type {Set<number>} */
+    const nextMarked = new Set(rideMarked);
+    for (const s of rideMarked) {
+      for (/** @type {number} */ let j = into.start[s]; j < into.start[s + 1]; j += 1) {
+        /** @type {number} */
+        const from = into.from[j];
+        /** @type {number} */
+        const at = rideTau[k][s] - into.secs[j];
+        if (at > latest[from]) {
+          latest[from] = at;
+          round[from] = k;
+          tau[k][from] = at;
+          kind[k][from] = KIND.WALK;
+          walkTo[k][from * 2] = s;
+          walkTo[k][from * 2 + 1] = into.secs[j];
+          nextMarked.add(from);
+        }
+      }
+    }
+    marked = nextMarked;
+  }
+  return { latest, round, tau, kind, label, walkTo, deadline };
+}
+
+/**
+ * Read the way home from a stop back out of a backward search: its rides in order and the arrival at the end.
+ * @param {Backward} back The search (latestDepartures()).
+ * @param {number} stop The stop the way starts at.
+ * @param {StopWalk[]} egress The walks from the end stops to the end, as given to the search.
+ * @returns {{rides: Array<{pattern: number, trip: number, day: number, board: number, alight: number}>, walks: number,
+ *   arrive: number}} The rides, the seconds walked between stations before the first ride, and the arrival at the end
+ *   (seconds).
+ */
+function unwindHome(back, stop, egress) {
+  /** @type {Network} */
+  const n = /** @type {Network} */ (net);
+  /** @type {Array<{pattern: number, trip: number, day: number, board: number, alight: number}>} */
+  const rides = [];
+  /** @type {number} */
+  let k = back.round[stop];
+  /** @type {number} */
+  let s = stop;
+  /** @type {number} */
+  let walks = 0;
+  /** @type {number} */
+  let clock = back.latest[stop];
+  /** @type {number} */
+  let guard = 0;
+  while (k > 0 && guard < 40) {
+    guard += 1;
+    if (back.kind[k][s] === KIND.WALK) {
+      if (!rides.length) walks += back.walkTo[k][s * 2 + 1];
+      clock += back.walkTo[k][s * 2 + 1];
+      s = back.walkTo[k][s * 2];
+      continue;
+    }
+    /** @type {Int32Array} */
+    const l = back.label[k].subarray(s * 5, s * 5 + 5);
+    rides.push({ pattern: l[0], trip: l[1], day: l[2], board: l[3], alight: l[4] });
+    clock = timeAt(l[0], l[1], l[4], 0) + l[2] * DAY;
+    s = n.patStops[n.patStart[l[0]] + l[4]];
+    k -= 1;
+  }
+  /** @type {StopWalk | undefined} */
+  const end = egress.filter((e) => e.stop === s).sort((a, b) => a.secs - b.secs)[0];
+  return { rides, walks, arrive: clock + (end ? end.secs : 0) };
+}
+
+/**
+ * Give the last way home from a place after a backward search: the latest moment to set off on foot to one of the
+ * stops near the place, the line taken, and the moment for the trip before the last one on that first line (the
+ * "second to last train": boarding an earlier trip of the same pattern reaches every later change no later, so the
+ * rest of the way still holds).
+ * @param {Backward} back The search (latestDepartures()).
+ * @param {Place} place The place, for example a venue.
+ * @param {StopWalk[]} egress The walks from the end stops to the end, as given to the search.
+ * @param {boolean} [streets] False to measure the walk to the stops as the straight line times DETOUR (quicker).
+ * @returns {HomeWay | null} The way; null when no ride from near the place reaches the end in time.
+ */
+export function lastWayHome(back, place, egress, streets = true) {
+  if (!net) return null;
+  /** @type {Network} */
+  const n = net;
+  /** @type {{stop: number, leave: number, walk: number} | null} */
+  let best = null;
+  for (const link of nearbyStops(place, streets)) {
+    if (back.round[link.stop] < 1) continue;
+    /** @type {number} */
+    const leave = back.latest[link.stop] - link.secs;
+    if (!best || leave > best.leave) best = { stop: link.stop, leave, walk: link.secs };
+  }
+  if (!best) return null;
+  /** @type {{rides: Array<{pattern: number, trip: number, day: number, board: number, alight: number}>, walks: number, arrive: number}} */
+  const way = unwindHome(back, best.stop, egress);
+  if (!way.rides.length) return null;
+  /** @type {{pattern: number, trip: number, day: number, board: number, alight: number}} */
+  const first = way.rides[0];
+  /** @type {number} */
+  const dep = timeAt(first.pattern, first.trip, first.board, 1) + first.day * DAY;
+  /** @type {number | null} */
+  const before = first.trip > 0 ? timeAt(first.pattern, first.trip - 1, first.board, 1) + first.day * DAY : null;
+  /** @type {HomeRide[]} */
+  const rides = way.rides.map((ride) => {
+    /** @type {number} */
+    const base = n.patStart[ride.pattern];
+    return {
+      route: { ...n.routes[n.patRoute[ride.pattern]] },
+      headsign: n.heads[n.patHead[ride.pattern]],
+      board: { ...pointOf(n.patStops[base + ride.board]), time: (timeAt(ride.pattern, ride.trip, ride.board, 1) + ride.day * DAY) / 60 },
+      alight: { ...pointOf(n.patStops[base + ride.alight]), time: (timeAt(ride.pattern, ride.trip, ride.alight, 0) + ride.day * DAY) / 60 },
+    };
+  });
+  return {
+    leave: best.leave / 60,
+    second: before === null ? null : (best.leave - (dep - before)) / 60,
+    rides,
+    arrive: way.arrive / 60,
+    walkFirst: (best.walk + way.walks) / 60,
+  };
+}
+
+/**
+ * Work out, in one forward search, the earliest arrival at many places from one start (the planner's candidates):
+ * by public transport (the earliest arrival at a stop near each place plus the walk from it) or on foot, whichever
+ * is earlier.
+ * @param {Place} from The start.
+ * @param {Array<{id: string, lon: number, lat: number}>} places The places.
+ * @param {number} departMinutes Departure, minutes after midnight of the query day.
+ * @param {boolean} [streets] True to measure the walks at the places' end along the streets (slower); by default the
+ *   straight line times DETOUR, which is enough to rank them.
+ * @returns {Record<string, {arrive: number, walk: boolean, minutes: number, walkMinutes: number}>} By place id: the
+ *   arrival (minutes after midnight), whether walking is the way, the door-to-door minutes and the minutes on foot
+ *   alone; empty before the timetable has loaded.
+ */
+export function arrivalsFrom(from, places, departMinutes, streets = false) {
+  /** @type {Record<string, {arrive: number, walk: boolean, minutes: number, walkMinutes: number}>} */
+  const out = {};
+  if (!net) return out;
+  /** @type {number} */
+  const depart = departMinutes * 60;
+  /** @type {{best?: Float64Array}} */
+  const keep = {};
+  /** @type {Link[]} */
+  const access = nearbyStops(from);
+  if (access.length) searchStops(access, [], depart, MAX_TRANSFERS, false, keep);
+  for (const place of places) {
+    /** @type {number} */
+    const flat = straight(from.lon, from.lat, place.lon, place.lat);
+    /** @type {number} */
+    const walkMeters = flat <= WALK_ONLY_MAX && walkNetReady() ? streetMetres(from, place) : flat * DETOUR;
+    /** @type {number} */
+    const walkSecs = ((Number.isFinite(walkMeters) ? walkMeters : flat * DETOUR) / WALK_SPEED) * 60;
+    /** @type {number} */
+    let ride = Infinity;
+    if (keep.best && flat > 400) {
+      for (const link of nearbyStops(place, streets)) {
+        /** @type {number} */
+        const at = keep.best[link.stop] + link.secs;
+        if (at < ride) ride = at;
+      }
+    }
+    /** @type {boolean} */
+    const walk = depart + walkSecs <= ride;
+    /** @type {number} */
+    const arrive = walk ? depart + walkSecs : ride;
+    if (Number.isFinite(arrive)) out[place.id] = { arrive: arrive / 60, walk, minutes: Math.round((arrive - depart) / 60), walkMinutes: Math.round(walkSecs / 60) };
+  }
+  return out;
+}
+
+/**
+ * List the rail stations of the timetable (metro, RER, tram, train), one entry per name, for choosing a home stop.
+ * @returns {Array<{name: string, lon: number, lat: number}>} The stations, sorted by name; empty before the timetable
+ *   has loaded.
+ */
+export function railStations() {
+  if (!net) return [];
+  /** @type {Map<string, {name: string, lon: number, lat: number}>} */
+  const byName = new Map();
+  for (/** @type {number} */ let s = 0; s < net.railStops; s += 1) {
+    if (!byName.has(net.stopName[s])) byName.set(net.stopName[s], { name: net.stopName[s], lon: net.stopLon[s], lat: net.stopLat[s] });
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}
+
+/**
+ * Find the stop nearest to a place, rail first: the nearest rail station within ACCESS_RADIUS, else the nearest stop
+ * of any kind; used to store a home as a stop instead of an address.
+ * @param {Place} place The place.
+ * @returns {{name: string, lon: number, lat: number, meters: number} | null} The stop and the straight distance to it;
+ *   null before the timetable has loaded.
+ */
+export function nearestStop(place) {
+  if (!net) return null;
+  /** @type {{s: number, d: number} | null} */
+  let rail = null;
+  /** @type {{s: number, d: number} | null} */
+  let any = null;
+  for (/** @type {number} */ let s = 0; s < net.stopName.length; s += 1) {
+    /** @type {number} */
+    const d = straight(place.lon, place.lat, net.stopLon[s], net.stopLat[s]);
+    if (s < net.railStops && (!rail || d < rail.d)) rail = { s, d };
+    if (!any || d < any.d) any = { s, d };
+  }
+  /** @type {{s: number, d: number} | null} */
+  const pick = rail && rail.d <= ACCESS_RADIUS ? rail : any;
+  return pick ? { ...pointOf(pick.s), meters: Math.round(pick.d) } : null;
 }
 
 /**

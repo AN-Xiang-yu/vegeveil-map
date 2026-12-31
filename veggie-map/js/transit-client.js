@@ -8,11 +8,13 @@
  * whenBuses() says when they are in. The date is the Paris date of the page's clock, sent to the worker with every call.
  */
 import { loadBuses, loadTransit, parisMoment, planTrip } from './transit.js';
+import { loadWalkNet } from './walk-route.js';
+import { plannerAnswer } from './planner/routing.js';
 
 /**
  * @typedef {import('./transit.js').TripPlan} TripPlan
  * @typedef {{lon: number, lat: number, name?: string}} Place
- * @typedef {{id?: number, ok?: boolean, plan?: TripPlan | null, error?: string}} Answer
+ * @typedef {{id?: number, ok?: boolean, plan?: TripPlan | null, result?: unknown, error?: string}} Answer
  */
 
 /** Give up on the worker after this long without an answer and plan on the page instead (milliseconds). @type {number} */
@@ -205,4 +207,42 @@ export async function planJourney(from, to, depart, date = today()) {
     }
   }
   return planHere(from, to, depart, date);
+}
+
+/** The planner waits this long for one answer of the worker (milliseconds); the first one loads the buses too. @type {number} */
+const PLANNER_WAIT = 60000;
+
+/**
+ * Ask the routing work of the planner (js/planner/routing.js): in the worker when possible, else on the page.
+ * Messages: 'batch' and 'detail' (see js/transit-worker.js), 'stations' (the rail stations for choosing a home stop),
+ * 'nearest' (the stop nearest to a place).
+ * @param {Record<string, unknown>} message The message without its id; type is one of the four above.
+ * @param {string} [date] The Paris date the journeys are for, YYYY-MM-DD (default: today in Paris).
+ * @returns {Promise<any>} The result.
+ * @throws {Error} When the timetable cannot be loaded at all.
+ */
+export async function askPlanner(message, date = today()) {
+  if (!workerFailed) {
+    try {
+      if (!workerLoads.has(date)) {
+        workerLoads.set(date, ask({ type: 'load', date }).then((answer) => {
+          if (!answer.ok) throw new Error('timetable not loaded');
+          return true;
+        }));
+      }
+      await workerLoads.get(date);
+      /** @type {Answer} */
+      const answer = await ask({ ...message, date }, PLANNER_WAIT);
+      return answer.result;
+    } catch (error) {
+      dropWorker(String(error));
+    }
+  }
+  /** @type {boolean} */
+  const ready = await loadTransit(loadJson, date);
+  if (!ready) throw new Error('timetable not loaded');
+  await loadWalkNet(loadJson);
+  /** @type {boolean} */
+  const buses = message.type === 'stations' ? false : await loadBuses(loadJson, date);
+  return plannerAnswer(message, date, buses);
 }

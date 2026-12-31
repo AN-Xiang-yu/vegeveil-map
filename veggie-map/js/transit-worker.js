@@ -9,9 +9,22 @@
  * plan.serviceDay which timetable). A date of another kind (a Saturday after a weekday) loads that day's files.
  * Messages out: `{id, ok}` for 'load' and 'buses', `{id, plan}` for 'plan' (plan as planTrip() returns it), `{id, error}`
  * on failure.
+ *
+ * The planner (js/planner/) adds four messages, each answered with `{id, result}`:
+ * - `{type: 'batch', date, from, depart, places, homes, deadline}`: the arrival at every candidate place in one forward
+ *   search (arrivalsFrom) and, for each home, one backward search (latestDepartures) read out for every place
+ *   (lastWayHome, walks to the stops measured straight); result `{arrivals, homes: Array<Record<id, HomeWay | null>>,
+ *   buses}`. A home is `{lon, lat, walk}`: the position of its stop and the minutes from the stop to the door.
+ * - `{type: 'detail', ...the same}`: the full journey to each place (planTrip, at the place's own depart when given)
+ *   and the ways home measured along the streets; result `{plans: Record<id, TripPlan | null>, homes}`.
+ * - `{type: 'stations'}`: the rail stations, for choosing a home stop; result an array of {name, lon, lat}.
+ * - `{type: 'nearest', at}`: the stop nearest to a place (rail first); result {name, lon, lat, meters} or null.
+ * Both batch and detail wait for the buses (a home may lie by a bus stop only); the backward searches are kept for
+ * the last few homes, so detail reuses those of batch.
  */
 import { loadBuses, loadTransit, parisMoment, planTrip } from './transit.js';
 import { loadWalkNet } from './walk-route.js';
+import { plannerAnswer } from './planner/routing.js';
 
 /**
  * Read a JSON file of the app, relative to the app's folder (one level above js/).
@@ -45,6 +58,18 @@ async function answer(event) {
     }
     if (message.type === 'buses') {
       self.postMessage({ id: message.id, ok: await loadBuses(load, date) });
+      return;
+    }
+    if (message.type === 'batch' || message.type === 'detail' || message.type === 'stations' || message.type === 'nearest') {
+      /** @type {Record<string, any>} */
+      const ask = /** @type {Record<string, any>} */ (event.data);
+      /** @type {boolean} */
+      const ready = await loadTransit(load, date);
+      if (!ready) throw new Error('timetable not loaded');
+      await loadWalkNet(load);
+      /** @type {boolean} */
+      const buses = message.type === 'stations' ? false : await loadBuses(load, date);
+      self.postMessage({ id: message.id, result: plannerAnswer(ask, date, buses) });
       return;
     }
     if (message.type === 'plan' && message.from && message.to) {
