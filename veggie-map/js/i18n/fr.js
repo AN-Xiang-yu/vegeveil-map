@@ -471,6 +471,7 @@ export const STRINGS = {
   "map.me.label": "Moi",
   "map.noDevice": "Cet appareil ne peut pas afficher la carte ; la liste fonctionne toujours",
   "map.noResults": "Aucun résultat à montrer pour l’instant",
+  "map.pin.count": "{n} {word}",
   "map.pin.lineDistance": "{distance} à vol d’oiseau",
   "map.pin.walk": "env. {minutes} à pied ({how})",
   "map.pin.walkDistance": "{distance} à pied",

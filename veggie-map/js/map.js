@@ -43,6 +43,8 @@ import { homeLabel } from './store.js';
 import { askPosition, positionIfGranted } from './ui/venue-nav.js';
 import { createHop, riseFor } from './map-hop.js';
 import { frameShift, hopInset, tapsQuietUntil } from './frame.js';
+import { pinIconOf, pinCategory, shortName, countPill, rankPins } from './pin-labels.js';
+import { badgeId, readBadgeId, drawBadge, BADGE_RATIO, BADGE_SIZE, BADGE_TOP } from './pin-badges.js';
 
 /**
  * @typedef {import('./store.js').Venue} Venue
@@ -59,7 +61,7 @@ import { frameShift, hopInset, tapsQuietUntil } from './frame.js';
  * @typedef {'outside' | 'land' | 'green' | 'water' | 'road' | 'casing' | 'boundary' | 'label' | 'halo' | 'building'} ColorKey
  * @typedef {{colors: Record<ColorKey, string>, pin: number, pinSelected: number, lift: number, foot: number, lean: Lean,
  *   buildingOpacity: number, hop: boolean, dots: Record<DotKey, string>, dotShine: number}} Look
- * @typedef {'vegan' | 'vegetarian' | 'options' | 'optionsEdge' | 'edge' | 'nomatch' | 'route' | 'pending'} DotKey
+ * @typedef {'vegan' | 'vegetarian' | 'options' | 'optionsEdge' | 'edge' | 'nomatch' | 'route' | 'pending' | 'ink' | 'optionsRing' | 'pillInk'} DotKey
  * @typedef {{type: 'FeatureCollection', features: object[]}} FeatureCollection
  * @typedef {{t: 'arr' | 'quartier' | 'landmark' | 'commune', name: string, lon: number, lat: number, rank: number}} PlaceLabel
  * @typedef {{id: string, type: string, source?: string, minzoom?: number, maxzoom?: number, filter?: unknown[],
@@ -186,25 +188,31 @@ let routeKey = '';
 let routeWaiting = false;
 /** The invisible, larger circle layer under the dots that catches taps on them. @type {string} */
 const DOT_HIT = 'venue-dots-hit';
+/**
+ * The compact pins of the real venues: a symbol layer on the dots' source, with a round jelly badge (js/pin-badges.js)
+ * and beside it the name and, nearer in, a short grey category. MapLibre hides the pins and labels that would collide,
+ * best rank first (symbol-sort-key, js/pin-labels.js rankPins), so the map stays calm at every zoom; the dots stay
+ * under them for the places that lose.
+ * @type {string}
+ */
+const PINS = 'venue-pins';
+/** From this zoom on, pins show the name of the place. @type {number} */
+const NAME_ZOOM = 14;
+/** From this zoom on, pins also show the short category under the name. @type {number} */
+const CATEGORY_ZOOM = 15;
+/** From this zoom on, pins show their dish-count pill ("8道"). @type {number} */
+const COUNT_ZOOM = 14.5;
+/** Below this zoom, only vegan and vegetarian places get a pin; the others stay dots. @type {number} */
+const OPTIONS_BADGE_ZOOM = 14;
+/** Half the side of the square around a tap in which a pin or dot counts as tapped (a 44px target). @type {number} */
+const TAP_REACH = 22;
 /** The jelly layers of the dots: a soft shadow under each dot and a small light on its upper left. @type {string} */
 const DOT_SHADOW = 'venue-dots-shadow';
 /** @type {string} */
 const DOT_SHINE = 'venue-dots-shine';
 /**
- * The most DOM pins of real venues in the free part of the map at once, besides the selected, highlighted and marked
- * ones. Chosen when the camera stops (best diet fit, then kind, then nearest the middle of the free part).
- * @type {number}
- */
-const PIN_CAP = 60;
-/**
- * The cap of DOM pins by zoom, lower when the whole city is in view so the pins do not pile up (and panning stays
- * light): [from this zoom on, at most this many], highest zoom first; PIN_CAP from the first entry on.
- * @type {Array<[number, number]>}
- */
-const PIN_CAPS = [[14.5, PIN_CAP], [13.5, 36], [12.5, 24], [11, 12], [0, 0]];
-/**
- * Below this zoom the map shows the whole area or most of it (Greater Paris is about 30 km across): no DOM pins but
- * the selected and marked ones (PIN_CAPS), only the GPU dots, and the user's figure is drawn smaller without its ring
+ * Below this zoom the map shows the whole area or most of it (Greater Paris is about 30 km across): only the GPU dots
+ * and the compact pins of the vegan and vegetarian places that have room, and the user's figure is drawn smaller without its ring
  * and its label 我 (data-far on the map element, css/map.css), which would cover half of Paris there.
  * @type {number}
  */
@@ -215,17 +223,6 @@ const FAR_VIEW_ZOOM = 11;
  * @type {number}
  */
 const PEEK_ZOOM = 10.5;
-/** Two DOM pins of real venues are kept at least this many pixels apart; the lower-ranked one stays a dot. @type {number} */
-const REAL_PIN_SPACING = 34;
-/** From this zoom on, a real venue that only has vegetarian options may get a DOM pin too; below it, a dot. @type {number} */
-const OPTIONS_PIN_ZOOM = 14.5;
-/**
- * From this zoom on, places with only vegetarian options also get DOM pins, but only in the slots that vegan and
- * vegetarian places leave under the pin cap: the sparse suburbs of 92, 93 and 94 are not left with dots only, while
- * dense Paris, where vegan and vegetarian places fill the cap, keeps them as dots until OPTIONS_PIN_ZOOM.
- * @type {number}
- */
-const OPTIONS_SPARSE_ZOOM = 11;
 /**
  * The colours of the GPU dots, read from the same tokens as the pins: [key, token, fallback token].
  * @type {Array<[DotKey, string, string]>}
@@ -243,6 +240,10 @@ const DOT_TOKENS = [
   ['route', '--map-route', '--accent'],
   /* the hollow rings of the new places of Overture, still to be confirmed (js/map-pending.js) */
   ['pending', '--map-dot-pending', '--ink-2'],
+  /* the compact pins (js/pin-badges.js): the icon and label ink, the ring of a place with options, the pill's text */
+  ['ink', '--pin-options-ink', '--ink'],
+  ['optionsRing', '--accent-text', '--ink-2'],
+  ['pillInk', '--accent-text', '--ink'],
 ];
 
 /**
@@ -949,6 +950,10 @@ function applyTheme() {
     map.setPaintProperty(DOTS, 'circle-stroke-color', dotEdge(look));
   }
   repaintPending(map, look);
+  if (map.getLayer(PINS)) {
+    map.setPaintProperty(PINS, 'text-color', look.dots.ink);
+    dropBadges();
+  }
   if (map.getLayer('walk-route-edge')) map.setPaintProperty('walk-route-edge', 'line-color', look.dots.edge);
   if (map.getLayer('walk-route-line')) map.setPaintProperty('walk-route-line', 'line-color', look.dots.route);
   if (map.getLayer(DOT_SHINE)) map.setPaintProperty(DOT_SHINE, 'circle-opacity', buildingsResting ? shineOpacity(look) : 0);
@@ -1482,7 +1487,131 @@ function dotLayers(current) {
         'circle-pitch-alignment': 'map',
       },
     },
+    pinLayer(current),
   ];
+}
+
+/**
+ * Build the layer of the compact pins (PINS) on the dots' source. The badge image of each venue is named in its
+ * properties (b without, bc with the count pill; js/pin-badges.js draws it when MapLibre asks); the label is its
+ * name (nm) from NAME_ZOOM on, with the grey category (ct) under it from CATEGORY_ZOOM on, to the right of the badge
+ * or, when there is no room, to its left. Pins and labels never overlap: the lower-ranked ones (r) are hidden, and a
+ * label that does not fit is dropped while its badge stays (text-optional). The selected venue has its own larger
+ * DOM pin, so its symbol is filtered out (syncPinFilter).
+ * @param {Look} current The look.
+ * @returns {StyleLayer} The layer.
+ */
+function pinLayer(current) {
+  /** @type {unknown[]} */
+  const withCategory = ['case', ['==', ['get', 'ct'], ''], ['get', 'nm'],
+    ['format', ['get', 'nm'], {}, '\n', {}, ['get', 'ct'], { 'font-scale': 0.84, 'text-color': current.colors.label }]];
+  return {
+    id: PINS, type: 'symbol', source: DOTS, minzoom: MIN_ZOOM,
+    filter: ['!=', ['get', 'id'], ''],
+    layout: {
+      'icon-image': ['step', ['zoom'], ['case', ['==', ['get', 'k'], 'options'], '', ['get', 'b']], OPTIONS_BADGE_ZOOM, ['get', 'b'], COUNT_ZOOM, ['get', 'bc']],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, 0.62, OPTIONS_BADGE_ZOOM, 0.8, COUNT_ZOOM, 1],
+      'icon-anchor': 'top',
+      'icon-offset': [0, -(BADGE_TOP + BADGE_SIZE / 2)],
+      'icon-padding': 2,
+      'icon-allow-overlap': false,
+      'icon-pitch-alignment': 'viewport',
+      'icon-rotation-alignment': 'viewport',
+      'text-field': ['step', ['zoom'], '', NAME_ZOOM, ['get', 'nm'], CATEGORY_ZOOM, withCategory],
+      'text-font': FONT,
+      'text-size': ['interpolate', ['linear'], ['zoom'], NAME_ZOOM, 11.5, 17, 13],
+      'text-line-height': 1.15,
+      'text-max-width': 11,
+      'text-variable-anchor': ['left', 'right'],
+      'text-radial-offset': 1.25,
+      'text-justify': 'auto',
+      'text-padding': 2,
+      'text-optional': true,
+      'text-pitch-alignment': 'viewport',
+      'text-rotation-alignment': 'viewport',
+      'symbol-sort-key': ['get', 'r'],
+      'symbol-z-order': 'auto',
+    },
+    paint: {
+      'text-color': current.dots.ink,
+      'text-halo-color': '#ffffff',
+      'text-halo-width': 1.6,
+      'text-halo-blur': 0.4,
+    },
+  };
+}
+
+/**
+ * Give the colours of a badge of a tone, from the look: the ring of the diet level, a light tint of it for the body,
+ * the icon's ink, and the count pill's text and edge.
+ * @param {Look} current The look.
+ * @param {string} tone "vegan", "vegetarian", "options" or "nomatch".
+ * @returns {import('./pin-badges.js').BadgeColors} The colours.
+ */
+function badgeColors(current, tone) {
+  /** @type {string} */
+  const ring = tone === 'vegan' ? current.dots.vegan : tone === 'vegetarian' ? current.dots.vegetarian : tone === 'nomatch' ? current.dots.nomatch : current.dots.optionsRing;
+  return { ring, ink: tone === 'nomatch' ? current.dots.optionsEdge : current.dots.ink, tint: tintOf(ring, tone === 'options' ? 0.1 : 0.3), pillInk: current.dots.pillInk, pillEdge: current.dots.vegan };
+}
+
+/**
+ * Mix a colour with white.
+ * @param {string} color A colour as "rgb(…)" or "rgba(…)".
+ * @param {number} amount How much of the colour to keep, 0 to 1.
+ * @returns {string} The light colour as "rgb(…)"; white when the colour cannot be read.
+ */
+function tintOf(color, amount) {
+  /** @type {number[]} */
+  const parts = (String(color).match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+  if (parts.length < 3) return '#ffffff';
+  return `rgb(${parts.map((part) => Math.round(255 - (255 - part) * amount)).join(', ')})`;
+}
+
+/** The badge images added to the map so far, dropped again when the look changes. @type {Set<string>} */
+const badgeImages = new Set();
+
+/**
+ * Draw a badge image MapLibre is missing (its styleimagemissing event), so only the badges in use are ever drawn.
+ * @param {{id?: unknown}} event The event, with the image id.
+ * @returns {void}
+ */
+function addMissingBadge(event) {
+  /** @type {string} */
+  const id = String(event && event.id ? event.id : '');
+  /** @type {import('./pin-badges.js').BadgeSpec | null} */
+  const spec = readBadgeId(id);
+  if (!map || !spec || !look || badgeImages.has(id)) return;
+  /** @type {import('./pin-badges.js').BadgeImage | null} */
+  const image = drawBadge(spec, badgeColors(look, spec.tone));
+  if (!image) return;
+  /** @type {any} */
+  const live = map;
+  live.addImage(id, image, { pixelRatio: BADGE_RATIO });
+  badgeImages.add(id);
+}
+
+/**
+ * Drop the badge images drawn in the colours of the last look; MapLibre asks for them again in the new colours.
+ * @returns {void}
+ */
+function dropBadges() {
+  /** @type {any} */
+  const live = map;
+  for (const id of badgeImages) {
+    if (live && live.hasImage(id)) live.removeImage(id);
+  }
+  badgeImages.clear();
+}
+
+/**
+ * Hide the compact pin of the selected venue, which has its own larger DOM pin with its name always shown.
+ * @returns {void}
+ */
+function syncPinFilter() {
+  if (!map || !map.getLayer(PINS)) return;
+  /** @type {any} */
+  const live = map;
+  live.setFilter(PINS, ['!=', ['get', 'id'], state.selectedId || '']);
 }
 
 /**
@@ -3764,9 +3893,8 @@ function updatePin(pin, row) {
  * The map shows the listed venues: with 只看我能吃 on (the default) only those with a fitting dish, with 看全部 also
  * the grey pins of the others. The venues marked by the last fit (a list's 在地图上看) keep their pins too, grey when
  * they have no fitting dish, and so does the selected venue, even when the filters would hide it.
- * Every listed venue is a GPU dot (feedDots), and only some get a DOM pin: the selected, the
- * highlighted and the marked ones, plus up to PIN_CAP in the free part of the view (pickPinned), chosen again each
- * time the camera stops.
+ * Every listed venue is a GPU dot and a compact pin of the symbol layer PINS (feedDots; MapLibre hides the pins and
+ * labels that would collide), and only the selected, the highlighted and the marked ones get a larger DOM pin.
  * @param {boolean} [fresh] False to keep the listed rows of the last call and only choose the DOM pins again (after a
  *   camera move); true (the default) to read the results again.
  * @returns {void}
@@ -3777,9 +3905,9 @@ function syncPins(fresh = true) {
     listedRows = results().listed.filter((row) => hasPlace(row.venue));
     feedDots(listedRows);
   }
+  syncPinFilter();
   /** @type {Map<string, VenueRow>} */
   const wanted = new Map();
-  for (const row of pickPinned(listedRows)) wanted.set(row.venue.id, row);
   for (const id of marked) {
     /** @type {Venue | null} */
     const venue = venueOf(id);
@@ -3846,114 +3974,90 @@ function feedDots(rows) {
     }
     return;
   }
+  /** @type {Map<string, number>} */
+  const ranks = rankPins(rows.map((row) => {
+    /** @type {import('./store.js').EatCount | null} */
+    const count = eatCount(row.venue);
+    return { id: row.venue.id, kind: kindOf(row.venue), nomatch: Boolean(row.fit && row.fit.level === 'no'), count: count ? count.n : -1, meters: row.distance ? row.distance.meters : Infinity };
+  }));
   /** @type {FeatureCollection} */
   const content = {
     type: 'FeatureCollection',
-    features: rows.filter((row) => !isPending(row.venue)).map((row) => ({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [row.venue.lon, row.venue.lat] },
-      properties: { id: row.venue.id, k: kindOf(row.venue), g: row.fit && row.fit.level === 'no' ? 1 : 0, l: row.venue.level === 'limited' ? 1 : 0 },
-    })),
+    features: rows.filter((row) => !isPending(row.venue)).map((row) => pinFeature(row, ranks)),
   };
   source.setData(content);
   feedPending(map, rows);
 }
 
 /**
- * Choose the real venues that get a DOM pin besides the selected, highlighted and marked ones: those in the free part
- * of the map, best rank first (realRank), then nearest the middle of the free part, at most pinCapAt(zoom) and never
- * two closer than REAL_PIN_SPACING on screen (the lower-ranked one stays a dot). Places with only
- * vegetarian options qualify from OPTIONS_PIN_ZOOM on, or from OPTIONS_SPARSE_ZOOM on in the slots the others leave free; a place OpenStreetMap marks as unfit stays a grey dot, and a
- * new place of Overture stays a hollow ring (js/map-pending.js).
- * @param {VenueRow[]} rows The listed real venues with a place.
- * @returns {VenueRow[]} The chosen rows, in the order of the result list.
+ * Build the point of a listed real venue for the dots and the compact pins: its kind (k), whether OpenStreetMap marks
+ * it unfit for the profile (g), whether its offer is limited (l), its rank (r, rankPins), its short name (nm), its
+ * grey category (ct) and its two badge images, without (b) and with (bc) the dish-count pill.
+ * @param {VenueRow} row The venue with its fit.
+ * @param {Map<string, number>} ranks The sort keys of rankPins().
+ * @returns {object} The GeoJSON feature.
  */
-function pickPinned(rows) {
-  if (!map || !size.w || !size.h) return [];
-  /** @type {(mx: number, my: number) => (Pixel | null)} */
-  const project = projector();
-  /** @type {number} */
-  const zoom = map.getZoom();
-  /** @type {number} */
-  const midX = (free.left + free.right) / 2;
-  /** @type {number} */
-  const midY = (free.top + free.bottom) / 2;
-  /** @type {Array<{row: VenueRow, index: number, rank: number, far: number}>} */
-  const seen = [];
-  /** @type {Array<{row: VenueRow, index: number, rank: number, far: number}>} */
-  const optionsOnly = [];
-  rows.forEach((row, index) => {
-    if (row.fit && row.fit.level === 'no') return;
-    if (isPending(row.venue)) return;
-    if (row.venue.kind === 'options' && zoom < OPTIONS_SPARSE_ZOOM) return;
-    /** @type {Pixel | null} */
-    const at = project(mercX(row.venue.lon), mercY(row.venue.lat));
-    if (!at || at.x < free.left || at.x > free.right || at.y < free.top || at.y > free.bottom) return;
-    /** @type {{row: VenueRow, index: number, rank: number, far: number}} */
-    const entry = { row, index, rank: realRank(row), far: Math.hypot(at.x - midX, at.y - midY) };
-    (row.venue.kind === 'options' ? optionsOnly : seen).push(entry);
-  });
-  /** @type {(a: {rank: number, far: number}, b: {rank: number, far: number}) => number} */
-  const byRank = (a, b) => b.rank - a.rank || a.far - b.far;
-  if (zoom >= OPTIONS_PIN_ZOOM) {
-    seen.push(...optionsOnly);
-    seen.sort(byRank);
-  } else {
-    /* below OPTIONS_PIN_ZOOM, places with only options take the slots the vegan and vegetarian ones leave free:
-       none in dense Paris, where those fill the cap, and the nearest ones in the sparse suburbs */
-    seen.sort(byRank);
-    seen.push(...optionsOnly.sort(byRank));
-  }
-  /* the user's figure and its label 我 need a clear patch: a place with only options there stays a dot
-     (its jelly bead), so the label is not pushed away by a crowd of pins */
-  /** @type {Pixel | null} */
-  const me = meEl ? project(mercX(data.here.lon), mercY(data.here.lat)) : null;
-  /** @type {number} */
-  const meHalf = (meLabel.w || 90) / 2 + look.pin / 2;
-  /**
-   * Tell whether a place's spot lies in the patch kept clear around the user's figure and label.
-   * @param {Pixel} at The spot, in container pixels.
-   * @returns {boolean} True when it does.
-   */
-  /** @type {(at: Pixel) => boolean} */
-  const nearMe = (at) => Boolean(me) && Math.abs(at.x - me.x) < meHalf && at.y > me.y - look.pin * 1.2 && at.y < me.y + (meLabel.h || 22) + look.pin * 2 + look.lift;
-  /** @type {number} */
-  const cap = pinCapAt(zoom);
-  /** @type {Array<{entry: {row: VenueRow, index: number, rank: number, far: number}, at: Pixel}>} */
-  const kept = [];
-  for (const entry of seen) {
-    if (kept.length >= cap) break;
-    /** @type {Pixel | null} */
-    const at = project(mercX(entry.row.venue.lon), mercY(entry.row.venue.lat));
-    if (!at || kept.some((other) => Math.hypot(other.at.x - at.x, other.at.y - at.y) < REAL_PIN_SPACING)) continue;
-    if (entry.row.venue.kind === 'options' && nearMe(at)) continue;
-    kept.push({ entry, at });
-  }
-  return kept.map((item) => item.entry).sort((a, b) => a.index - b.index).map((entry) => entry.row);
+function pinFeature(row, ranks) {
+  /** @type {Venue} */
+  const venue = row.venue;
+  /** @type {boolean} */
+  const nomatch = Boolean(row.fit && row.fit.level === 'no');
+  /** @type {string} */
+  const tone = nomatch ? 'nomatch' : kindOf(venue);
+  /** @type {string} */
+  const iconName = pinIconOf(venue);
+  /** @type {import('./store.js').EatCount | null} */
+  const count = eatCount(venue);
+  /** @type {string} */
+  const pill = count && !nomatch ? countPill(count.n, venue) : '';
+  return {
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [venue.lon, venue.lat] },
+    properties: {
+      id: venue.id, k: kindOf(venue), g: nomatch ? 1 : 0, l: venue.level === 'limited' ? 1 : 0,
+      r: ranks.has(venue.id) ? ranks.get(venue.id) : ranks.size,
+      nm: shortName(nameOf(venue), undefined, '...'), ct: pinCategory(venue),
+      b: badgeId(iconName, tone, ''), bc: badgeId(iconName, tone, pill),
+    },
+  };
 }
 
 /**
- * Give the most DOM pins of real venues at a zoom (PIN_CAPS).
- * @param {number} zoom The map zoom.
- * @returns {number} The cap.
- */
-function pinCapAt(zoom) {
-  /** @type {[number, number] | undefined} */
-  const step = PIN_CAPS.find(([from]) => zoom >= from);
-  return step ? step[1] : PIN_CAP;
-}
-
-/**
- * Open a real venue whose dot was tapped or clicked on the map.
- * @param {{features?: Array<{properties?: {id?: unknown}}>}} event The MapLibre click event on the tap layer.
+ * Open the venue whose pin, dot or ring lies under a tap or click on the map: the nearest one within TAP_REACH pixels
+ * of it (a 44px target, larger than the drawn badge), a shown compact pin before a bare dot.
+ * @param {{point?: {x: number, y: number}}} event The MapLibre click event.
  * @returns {void}
  */
-function onDotClick(event) {
-  /** @type {unknown} */
-  const id = event.features && event.features[0] && event.features[0].properties ? event.features[0].properties.id : null;
-  if (typeof id !== 'string' || !venueOf(id)) return;
-  if (performance.now() < tapsQuiet) return;
-  showVenue(id);
+function onMapTap(event) {
+  if (!map || !event || !event.point || performance.now() < tapsQuiet) return;
+  /** @type {{x: number, y: number}} */
+  const at = event.point;
+  /** @type {any} */
+  const live = map;
+  /** @type {string[]} */
+  const layers = [PINS, DOT_HIT, PENDING_HIT].filter((id) => live.getLayer(id));
+  /** @type {Array<{properties?: {id?: unknown}, layer?: {id?: string}, geometry?: {coordinates?: number[]}}>} */
+  const found = live.queryRenderedFeatures([[at.x - TAP_REACH, at.y - TAP_REACH], [at.x + TAP_REACH, at.y + TAP_REACH]], { layers });
+  /** @type {string | null} */
+  let best = null;
+  /** @type {number} */
+  let bestScore = Infinity;
+  for (const feature of found) {
+    /** @type {unknown} */
+    const id = feature.properties ? feature.properties.id : null;
+    /** @type {number[] | undefined} */
+    const coords = feature.geometry ? feature.geometry.coordinates : undefined;
+    if (typeof id !== 'string' || !coords || !venueOf(id)) continue;
+    /** @type {{x: number, y: number}} */
+    const spot = map.project([coords[0], coords[1]]);
+    /** @type {number} */
+    const score = Math.hypot(spot.x - at.x, spot.y - at.y) - (feature.layer && feature.layer.id === PINS ? 8 : 0);
+    if (score < bestScore) {
+      bestScore = score;
+      best = id;
+    }
+  }
+  if (best) showVenue(best);
 }
 
 /**
@@ -4878,8 +4982,14 @@ function startMap() {
   live.on('zoom', updateFar);
   /** @type {any} */
   const layered = live;
-  layered.on('click', DOT_HIT, onDotClick);
-  layered.on('click', PENDING_HIT, onDotClick);
+  layered.on('click', onMapTap);
+  layered.on('styleimagemissing', addMissingBadge);
+  layered.on('mouseenter', PINS, () => {
+    live.getCanvasContainer().style.cursor = 'pointer';
+  });
+  layered.on('mouseleave', PINS, () => {
+    live.getCanvasContainer().style.cursor = '';
+  });
   layered.on('mouseenter', PENDING_HIT, () => {
     live.getCanvasContainer().style.cursor = 'pointer';
   });

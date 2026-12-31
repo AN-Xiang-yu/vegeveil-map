@@ -471,6 +471,7 @@ export const STRINGS = {
   "map.me.label": "我",
   "map.noDevice": "这台设备无法显示地图，列表仍可使用",
   "map.noResults": "现在没有可以显示的结果",
+  "map.pin.count": "{n}{word}",
   "map.pin.lineDistance": "直线距离 {distance}",
   "map.pin.walk": "步行约 {minutes}（{how}）",
   "map.pin.walkDistance": "步行距离 {distance}",

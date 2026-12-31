@@ -471,6 +471,7 @@ export const STRINGS = {
   "map.me.label": "Me",
   "map.noDevice": "This device cannot show the map; the list still works",
   "map.noResults": "No results to show right now",
+  "map.pin.count": "{n} {word}",
   "map.pin.lineDistance": "{distance} as the crow flies",
   "map.pin.walk": "about {minutes} on foot ({how})",
   "map.pin.walkDistance": "{distance} on foot",
