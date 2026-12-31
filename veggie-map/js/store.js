@@ -67,6 +67,7 @@
  */
 
 import { clearPlaces } from './places.js';
+import { clearHomes } from './planner/homes.js';
 import { KIND, CAT, AVOID_OPTIONS, avoidLabel, itemWord, coveredByBase, inParis, placeWords, DEPARTMENTS, foldText, departmentOfWord } from './labels.js';
 import { synonymOf, synonymMatches, arrOfWord, fuzzyHit, placeIndexOf, placeOfQuery } from './search-words.js';
 import { loadWalkNet, streetMetres, walkRoute, WALK_SPEED } from './walk-route.js';
@@ -357,7 +358,8 @@ function persist(override) {
 
 /**
  * Remove the saved state from this device and stop saving until the page is loaded again
- * (for "清除本机数据", which reloads the page right after), the saved places (js/places.js) included.
+ * (for "清除本机数据", which reloads the page right after), the saved places (js/places.js) and the planner's saved
+ * home stops (js/planner/homes.js) included.
  * @returns {void}
  */
 export function clearSaved() {
@@ -369,6 +371,7 @@ export function clearSaved() {
     /* storage can be unavailable; then there is nothing to remove */
   }
   clearPlaces();
+  clearHomes();
 }
 
 /**
