@@ -140,7 +140,7 @@ function doneToday(row) {
 /** @type {number} */
 const firstDone = all.rows.findIndex(doneToday);
 check('default sort puts every place closed for the rest of today last', firstDone < 0 || all.rows.slice(firstDone).every(doneToday), true);
-check('default sort is by distance within each part', all.rows.every((row, index) => index === 0 || doneToday(all.rows[index - 1]) !== doneToday(row) || all.rows[index - 1].distance.meters <= row.distance.meters), true);
+check('default sort is by distance bands within each part', all.rows.every((row, index) => index === 0 || doneToday(all.rows[index - 1]) !== doneToday(row) || Math.floor(all.rows[index - 1].distance.meters / store.NEAR_BAND) <= Math.floor(row.distance.meters / store.NEAR_BAND)), true);
 check('只看我能吃 is on by default', store.state.mine, true);
 check('the default profile is plain 蛋奶素, not a sample person\u2019s', store.state.profile, { base: 'ovo-lacto', avoid: [] });
 check('with 只看我能吃 on no listed venue is marked unfit', all.listed.every((row) => row.fit.level !== 'no'), true);
@@ -515,18 +515,18 @@ const kinds = {};
 for (const venue of real) kinds[`${venue.kind}${venue.level ? `-${venue.level}` : ''}`] = (kinds[`${venue.kind}${venue.level ? `-${venue.level}` : ''}`] || 0) + 1;
 check('real venues by kind', Object.fromEntries(Object.entries(kinds).sort()), { 'options-limited': 19, 'options-yes': 2046, vegan: 76, vegetarian: 48 });
 store.set({ query: '', filters: store.cleanFilters(null), mine: true, profile: { base: 'ovo-lacto', avoid: ['allium'] }, sort: 'distance' });
-check('蛋奶素: every real venue may fit', [store.results().listed.length, store.results().noMatch], [2189, 0]);
+check('蛋奶素: the 132 meat-centred places with only options are left out', [store.results().listed.length, store.results().noMatch], [2057, 132]);
 /** @type {Record<string, number>} */
 const levels = {};
 for (const row of store.results().rows) levels[/** @type {import('../js/store.js').DietFit} */ (row.fit).level] = (levels[/** @type {import('../js/store.js').DietFit} */ (row.fit).level] || 0) + 1;
 /* La Bonne Heure carries diet:vegan=only and diet:pescetarian=only, so it is to be checked, not a fit */
-check('蛋奶素: fits and ask counts', Object.fromEntries(Object.entries(levels).sort()), { ask: 2065, check: 1, fits: 123 });
+check('蛋奶素: fits and ask counts', Object.fromEntries(Object.entries(levels).sort()), { ask: 1933, check: 1, fits: 123, no: 132 });
 store.set({ profile: { base: 'vegan', avoid: [] } });
-check('纯素: OpenStreetMap\u2019s diet:vegan=no leaves 331 out', [store.results().listed.length, store.results().noMatch], [1858, 331]);
+check('纯素: OpenStreetMap\u2019s diet:vegan=no and the meat-centred places leave 435 out', [store.results().listed.length, store.results().noMatch], [1754, 435]);
 /** @type {Record<string, number>} */
 const veganLevels = {};
 for (const row of store.results().rows) veganLevels[/** @type {import('../js/store.js').DietFit} */ (row.fit).level] = (veganLevels[/** @type {import('../js/store.js').DietFit} */ (row.fit).level] || 0) + 1;
-check('纯素: fits, check, ask and no counts', Object.fromEntries(Object.entries(veganLevels).sort()), { ask: 1767, check: 16, fits: 75, no: 331 });
+check('纯素: fits, check, ask and no counts', Object.fromEntries(Object.entries(veganLevels).sort()), { ask: 1663, check: 16, fits: 75, no: 435 });
 check('纯素: with 看全部 they come back', (store.set({ mine: false }), store.results().listed.length), 2189);
 store.set({ mine: true, profile: { base: 'ovo-lacto', avoid: ['allium'] } });
 check('a saved 评分 sort reads as distance', (store.set({ sort: /** @type {any} */ ('rating') }), store.sortInUse()), 'distance');
@@ -539,31 +539,31 @@ check('search finds a real venue by name', store.results().listed.map((row) => r
 store.set({ query: '11区' });
 check('search finds real venues by arrondissement', store.results().listed.length > 0 && store.results().listed.every((row) => row.venue.arr === 11), true);
 store.set({ query: '', filters: { ...store.cleanFilters(null), reserves: true } });
-check('接受订位 keeps the places with a positive reservation tag', store.results().listed.length, 66);
+check('接受订位 keeps the places with a positive reservation tag', store.results().rows.length, 66);
 /* Greater Paris: Paris and the inner ring (92, 93, 94); every real venue names its department and commune */
 check('real venues by department', Object.fromEntries(['75', '92', '93', '94'].map((dep) => [dep, real.filter((venue) => venue.dep === dep).length])), { 75: 1721, 92: 238, 93: 97, 94: 133 });
 check('a real venue outside Paris has a commune and no arrondissement; one in Paris has both', [real.filter((venue) => venue.dep !== '75').every((venue) => venue.commune && venue.commune !== 'Paris' && venue.arr === 0), real.filter((venue) => venue.dep === '75').every((venue) => venue.commune === 'Paris' && venue.arr >= 1)], [true, true]);
 store.set({ filters: { ...store.cleanFilters(null), paris: true } });
-check('只看巴黎市内 keeps the 1721 places of the city', [store.results().listed.length, store.results().listed.every((row) => row.venue.dep === '75')], [1721, true]);
+check('只看巴黎市内 keeps the 1721 places of the city', [store.results().rows.length, store.results().rows.every((row) => row.venue.dep === '75')], [1721, true]);
 store.set({ filters: store.cleanFilters(null), query: 'montreuil' });
 /* "Rue de Montreuil" in Paris matches too: every place of the commune must be among the results, and come first */
 /** @type {import('../js/store.js').VenueRow[]} */
 const montreuilRows = store.results().listed;
 /** @type {number} */
 const montreuilCount = montreuilRows.filter((row) => row.venue.commune === 'Montreuil').length;
-check('search finds real venues by commune, the commune first', [montreuilCount, montreuilRows.slice(0, montreuilCount).every((row) => row.venue.commune === 'Montreuil'), store.queryPlace()], [24, true, { dep: null, commune: 'Montreuil' }]);
+check('a commune is a place to go to: nothing is filtered, its own places come first', [montreuilCount, montreuilRows.length, montreuilRows[0].venue.commune, montreuilRows.slice(0, 10).every((row) => row.venue.commune === 'Montreuil'), Boolean(store.queryPlace() && /** @type {any} */ (store.queryPlace()).around), store.queryPlace() && /** @type {any} */ (store.queryPlace()).commune], [24, store.results().listed.length, 'Montreuil', true, true, 'Montreuil']);
 check('Chez Élise & Pierre (in the Montreuil polygon, postcode 93100) is in Montreuil despite addr:city=Bagnolet', [store.venueOf('n12605250696') && /** @type {import('../js/store.js').Venue} */ (store.venueOf('n12605250696')).commune], ['Montreuil']);
 store.set({ query: 'Saint-Denis' });
 /** @type {import('../js/store.js').VenueRow[]} */
 const saintDenisRows = store.results().rows;
 /** @type {number} */
 const saintDenisCount = real.filter((venue) => venue.commune === 'Saint-Denis').length;
-check('Saint-Denis finds the commune first, the Paris streets after, and not all of Seine-Saint-Denis', [saintDenisCount, saintDenisRows.slice(0, saintDenisCount).every((row) => row.venue.commune === 'Saint-Denis'), saintDenisRows.slice(saintDenisCount).every((row) => row.venue.dep === '75' || row.venue.commune === "L'Île-Saint-Denis"), saintDenisRows.length < 60], [13, true, true, true]);
+check('Saint-Denis lists around the commune, not all of Seine-Saint-Denis first', [saintDenisCount, saintDenisRows[0].venue.commune === 'Saint-Denis' || saintDenisRows[0].venue.commune === "L'Île-Saint-Denis", saintDenisRows.slice(0, saintDenisCount).filter((row) => row.venue.dep === '93').length >= saintDenisCount - 3], [13, true, true]);
 store.set({ query: 'Marne' });
 check('Marne does not pull in all of Val-de-Marne', store.results().rows.every((row) => /marne/i.test(`${row.venue.commune} ${row.venue.name} ${row.venue.street}`)), true);
 for (const [query, dep, count] of /** @type {Array<[string, string, number]>} */ ([['93', '93', 97], ['93省', '93', 97], ['92', '92', 238], ['94', '94', 133], ['塞纳-圣但尼', '93', 97], ['塞纳-圣但尼省', '93', 97], ['Seine-Saint-Denis', '93', 97], ['val-de-marne', '94', 133], ['Hauts-de-Seine', '92', 238]])) {
   store.set({ query });
-  check(`search by department "${query}" finds exactly the places of ${dep}`, [store.results().rows.length, store.results().rows.every((row) => row.venue.dep === dep), store.queryPlace()], [count, true, { dep, commune: null }]);
+  check(`search by department "${query}" finds exactly the places of ${dep}`, [store.results().rows.length, store.results().rows.every((row) => row.venue.dep === dep), store.queryPlace()], [count, true, { dep, commune: null, arr: 0, around: null }]);
 }
 store.set({ query: '77' });
 check('a two-digit number is a department: 77 finds nothing instead of street numbers', store.results().rows.length, 0);

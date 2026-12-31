@@ -98,6 +98,8 @@ export const BASE = {
   'ovo-lacto': { label: t('base.ovo-lacto'), hint: t('base.ovo-lacto.hint') },
   lacto: { label: t('base.lacto'), hint: t('base.lacto.hint') },
   ovo: { label: t('base.ovo'), hint: t('base.ovo.hint') },
+  /* 有素就行: a vegetarian dish is enough; the strict rule on meat-centred places does not apply (js/store.js dietFit) */
+  flex: { label: t('base.flex'), hint: t('base.flex.hint') },
 };
 
 /** @type {Record<string, string>} */

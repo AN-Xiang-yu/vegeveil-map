@@ -171,9 +171,9 @@ check('a point inside no boundary is not guessed', store.areaAt(2.0, 48.0, store
 /** @type {import('../js/store.js').Filters} */
 const none = store.cleanFilters(null);
 store.set({ query: '', filters: none, mine: true, sort: 'distance', profile: { base: 'vegan', avoid: [] } });
-check('by default (switch off) no new place is listed or counted', [store.results().rows.some((row) => store.isPending(row.venue)), store.results().listed.length], [false, 2189 - 331]);
+check('by default (switch off) no new place is listed or counted (vegan: 331 tagged no, 104 more meat-centred)', [store.results().rows.some((row) => store.isPending(row.venue)), store.results().listed.length], [false, 2189 - 331 - 104]);
 store.set({ filters: { ...none, pending: true } });
-check('也显示待确认的新店 adds the 119, kept by 只看可能适合', [store.results().listed.filter((row) => store.isPending(row.venue)).length, store.results().listed.length], [119, 2189 - 331 + 119]);
+check('也显示待确认的新店 adds the 119, kept by 只看可能适合', [store.results().listed.filter((row) => store.isPending(row.venue)).length, store.results().listed.length], [119, 2189 - 331 - 104 + 119]);
 store.set({ filters: { ...none, kinds: ['vegan'] } });
 check('纯素店 alone never lists a new place', store.results().rows.some((row) => store.isPending(row.venue)), false);
 store.set({ filters: { ...none, kinds: ['vegan'], pending: true } });

@@ -115,9 +115,9 @@ const strict = { base: 'vegan', avoid: ['allium', 'gluten', 'nuts', 'soy', 'spic
 /* pure helpers */
 check('pin number: one and two digits as they are', [store.pinNumber(0), store.pinNumber(7), store.pinNumber(42), store.pinNumber(99)], ['0', '7', '42', '99']);
 check('pin number: past 99 is capped', [store.pinNumber(100), store.pinNumber(250)], ['99+', '99+']);
-check('words: a menu count says how it was counted', store.eatWords({ n: 12, total: 30, url: '', d: '' }), '能吃 12 道（按菜单标注）');
-check('words: a count with its measure word', store.eatWords({ n: 3, total: 9, url: '', d: '' }, '样'), '能吃 3 样（按菜单标注）');
-check('words: nothing labelled for the user', store.eatWords({ n: 0, total: 9, url: '', d: '' }), '菜单上没有标注你能吃的');
+check('words: a menu count says what the menu labels, never 能吃', store.eatWords({ n: 12, total: 30, url: '', d: '' }), '菜单标素 12 道');
+check('words: a count with its measure word', store.eatWords({ n: 3, total: 9, url: '', d: '' }, '样'), '菜单标素 3 样');
+check('words: nothing labelled for the user', store.eatWords({ n: 0, total: 9, url: '', d: '' }), '菜单上没有标素的菜');
 check('clean: a missing or broken file gives no counts', [store.cleanMenuCounts(null).size, store.cleanMenuCounts('x').size, store.cleanMenuCounts({ venues: [] }).size, store.cleanMenuCounts({ header: {} }).size], [0, 0, 0, 0]);
 /** @type {Map<string, import('../js/store.js').MenuCount>} */
 const cleaned = store.cleanMenuCounts({
@@ -178,15 +178,15 @@ await store.loadData();
 check('real: loaded with the fixture', store.data.venues.length, 2189);
 /** @type {import('../js/store.js').Venue} */
 const counted = /** @type {import('../js/store.js').Venue} */ (store.venueOf(first.id));
-check('real: 纯素 counts the vegan labels only', store.eatCount(counted, vegan), { n: 7, total: 20, url: 'https://example.org/menu', d: '2026-12-01' });
+check('real: 纯素 counts the vegan labels only', store.eatCount(counted, vegan), { n: 7, total: 20, url: 'https://example.org/menu', d: '2026-12-01', vegan: true });
 check('real: 蛋奶素 and 奶素 count vegan and vegetarian labels', [/** @type {any} */ (store.eatCount(counted, ovoLacto)).n, /** @type {any} */ (store.eatCount(counted, lacto)).n], [12, 12]);
-check('real: 忌口 do not change a count by menu labels (it says so)', [/** @type {any} */ (store.eatCount(counted, strict)).n, store.eatWords(/** @type {any} */ (store.eatCount(counted, strict)))], [7, '能吃 7 道（按菜单标注）']);
+check('real: 忌口 do not change a count by menu labels (it says so)', [/** @type {any} */ (store.eatCount(counted, strict)).n, store.eatWords(/** @type {any} */ (store.eatCount(counted, strict)))], [7, '菜单标纯素 7 道']);
 check('real: the number of counted venues', store.menuCountSize(), 1);
 check('real: a venue not in the file stays unknown', store.eatCount(/** @type {import('../js/store.js').Venue} */ (store.venueOf(second.id)), vegan), null);
 check('real: an id outside the real venues never gets a count', store.eatCount(/** @type {any} */ ({ id: 'v01', source: 'osm' }), vegan), null);
 fixture.file = { venues: { [first.id]: { dishes: 8, veg: 0, vegan: 0 } } };
 await store.loadData();
-check('real: a menu with nothing labelled gives 0, not unknown', [store.eatCount(/** @type {import('../js/store.js').Venue} */ (store.venueOf(first.id)), vegan), store.eatWords(/** @type {any} */ (store.eatCount(/** @type {import('../js/store.js').Venue} */ (store.venueOf(first.id)), vegan)))], [{ n: 0, total: 8, url: '', d: '' }, '菜单上没有标注你能吃的']);
+check('real: a menu with nothing labelled gives 0, not unknown', [store.eatCount(/** @type {import('../js/store.js').Venue} */ (store.venueOf(first.id)), vegan), store.eatWords(/** @type {any} */ (store.eatCount(/** @type {import('../js/store.js').Venue} */ (store.venueOf(first.id)), vegan)))], [{ n: 0, total: 8, url: '', d: '', vegan: true }, '菜单上没有标素的菜']);
 fixture.file = null;
 await store.loadData();
 check('real: counts of an earlier load are not kept', store.eatCount(/** @type {import('../js/store.js').Venue} */ (store.venueOf(first.id)), vegan), null);

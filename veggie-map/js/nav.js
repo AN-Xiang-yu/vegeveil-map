@@ -7,6 +7,8 @@
  * js/walk-steps.js.
  */
 import { serviceDayFor, shiftDate } from './transit.js';
+import { hoursAt } from './osm-hours.js';
+import { addDays } from './holidays.js';
 import { t, tn, currentLang, weekdayName, formatNumber, formatMinutes } from './i18n.js';
 
 /**
@@ -27,6 +29,44 @@ import { t, tn, currentLang, weekdayName, formatNumber, formatMinutes } from './
  * @typedef {{type: 'FeatureCollection', features: Array<{type: 'Feature', properties: Record<string, string>,
  *   geometry: {type: 'LineString' | 'Point', coordinates: any}}>}} Lines
  */
+
+/**
+ * Up to this walk (metres), 看路线 opens on walking; beyond it, on public transport first.
+ * @type {number}
+ */
+export const WALK_FIRST_METERS = 2000;
+
+/**
+ * Choose how 看路线 starts: walking for a short way, public transport first for a longer one.
+ * @param {number} meters The walk to the venue, from the same origin as the rest of the page (distanceOf()).
+ * @returns {'walk' | 'transit'} The tab to open on; walking when the distance is not known.
+ */
+export function routeMode(meters) {
+  return Number.isFinite(meters) && meters > WALK_FIRST_METERS ? 'transit' : 'walk';
+}
+
+/**
+ * Tell whether a venue will be open when the journey arrives, by its opening hours on the day of arrival (public
+ * holidays and date rules count). An arrival after midnight falls on the next day.
+ * @param {import('./osm-hours.js').Hours | undefined} hours The venue's parsed hours (venue.parsed).
+ * @param {{year: number, month: number, day: number}} date The Paris date of the departure.
+ * @param {number} arrive The arrival, in minutes after that date's midnight (1440 or more is the next day).
+ * @returns {boolean | null} True open, false closed, null when the hours are not known or cannot be read, or when the
+ *   arrival falls on a public holiday the hours say nothing about.
+ */
+export function openOnArrival(hours, date, arrive) {
+  if (!hours || !hours.ok || !Number.isFinite(arrive)) return null;
+  /** @type {number} */
+  const days = Math.floor(arrive / 1440);
+  /** @type {{year: number, month: number, day: number}} */
+  const day = days ? addDays(date, days) : date;
+  /** @type {number} */
+  const weekday = (new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay() + 6) % 7;
+  /** @type {import('./osm-hours.js').HoursState | null} */
+  const state = hoursAt(hours, weekday, Math.round(arrive - days * 1440) % 1440, day);
+  if (!state || (state.holiday && !state.special)) return null;
+  return state.open;
+}
 
 /** Steps shown before the list is opened. @type {number} */
 export const STEPS_SHOWN = 3;

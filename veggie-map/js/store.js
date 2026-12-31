@@ -43,9 +43,10 @@
  * @typedef {{dishes: number, veg: number, vegan: number, url: string, d: string}} MenuCount One venue of
  *   data/menu-counts.json: the dishes counted on the venue's own menu (all of them), how many of those the menu labels
  *   vegetarian but not vegan (veg), how many it labels vegan, the page the menu was read on and the day it was read.
- * @typedef {{n: number, total: number, url: string, d: string}} EatCount How many dishes the user can eat at a venue
- *   (eatCount()), by the menu's labels only (按菜单标注), not checked against every 忌口. total is every dish of the
- *   menu; url and d are the menu page and its day.
+ * @typedef {{n: number, total: number, url: string, d: string, vegan?: boolean}} EatCount How many dishes the menu
+ *   labels for the user's base diet (eatCount()), by the menu's labels only, not checked against every 忌口. total is
+ *   every dish of the menu; url and d are the menu page and its day; vegan is true when the count is of the dishes
+ *   labelled vegan (a 纯素 profile).
  * @typedef {{meters: number, minutes: number, direction: string, street: boolean}} Distance street is true when the
  *   metres are the walk along the streets (js/walk-route.js), false for the straight-line estimate
  * @typedef {{venue: Venue, distance: Distance, open: OpenState, fit: DietFit}} VenueRow One row of the results.
@@ -65,6 +66,7 @@
  */
 
 import { KIND, CAT, AVOID_OPTIONS, avoidLabel, itemWord, coveredByBase, inParis, placeWords, DEPARTMENTS, foldText, departmentOfWord } from './labels.js';
+import { synonymOf, synonymMatches, arrOfWord, fuzzyHit, placeIndexOf, placeOfQuery } from './search-words.js';
 import { loadWalkNet, streetMetres, walkRoute, WALK_SPEED } from './walk-route.js';
 import { parseHours, hoursAt, clockOf, dayNote } from './osm-hours.js';
 import { addDays } from './holidays.js';
@@ -87,7 +89,7 @@ export const REPORTS_KEY = 'veggie-map:reports';
  */
 export const DEFAULT_LOOK = 'jelly';
 /** @type {string[]} */
-const PERSISTED = ['tab', 'mine', 'sort', 'filters', 'profile', 'saved', 'mapView', 'look', 'myChecks', 'myFeedback', 'lang'];
+const PERSISTED = ['tab', 'mine', 'sort', 'filters', 'profile', 'saved', 'mapView', 'look', 'myChecks', 'myFeedback', 'lang', 'dietAsked'];
 /**
  * The names some state keys are saved under on the device, when they differ from the key. 只看我能吃 (state.mine,
  * on by default) is saved as `onlyMine`. The old dock key 我能吃 saved it as `mine` and made it easy to switch off by
@@ -125,9 +127,23 @@ const VENUES_API_TIMEOUT_MS = 3000;
 export const RESERVES = ['yes', 'recommended', 'required'];
 /**
  * The base diets the matching rules know (see dietFit); a profile with any other base keeps the current base.
+ * flex is 有素就行: a vegetarian dish is enough, wherever it comes from.
  * @type {string[]}
  */
-const BASES = ['vegan', 'ovo-lacto', 'lacto', 'ovo'];
+const BASES = ['vegan', 'ovo-lacto', 'lacto', 'ovo', 'flex'];
+/**
+ * The cuisines of OpenStreetMap whose places are built around meat or fish. For every base diet but 有素就行 (flex),
+ * a place with only vegetarian options whose main (first) cuisine is one of these does not count as 适合 (see
+ * meatCentred).
+ * @type {string[]}
+ */
+export const MEAT_CUISINES = ['burger', 'chicken', 'fried_chicken', 'wings', 'kebab', 'doner', 'shawarma', 'steak_house', 'steak', 'barbecue', 'bbq', 'grill', 'rotisserie', 'hot_dog', 'meat', 'fish', 'seafood', 'fish_and_chips'];
+/**
+ * Two places whose walks differ by less than this many metres count as equally near: the list then puts the vegan and
+ * vegetarian places before the places with options (see byDistance).
+ * @type {number}
+ */
+export const NEAR_BAND = 400;
 /**
  * The avoid codes a profile can hold (the options of the profile editor); a saved code outside the list is dropped.
  * @type {string[]}
@@ -189,7 +205,8 @@ export const data = {
  * @type {{tab: 'map' | 'me', selectedId: string | null, mine: boolean, query: string, filters: Filters,
  *   sort: 'distance' | 'fit' | 'name', profile: Profile, saved: string[], sheet: 'peek' | 'half' | 'full',
  *   mapView: {lng: number, lat: number, zoom: number} | null, look: string, walkNet: boolean,
- *   myChecks: Record<string, VenueCheck>, myFeedback: FeedbackNote[], lang: 'zh' | 'fr' | 'en', here: number}}
+ *   myChecks: Record<string, VenueCheck>, myFeedback: FeedbackNote[], lang: 'zh' | 'fr' | 'en', here: number,
+ *   dietAsked: boolean}}
  *   walkNet turns true once the street network for walking routes has loaded (not saved); here counts the changes
  *   of data.here, so screens can follow a new position (not saved: the position is never kept on the device);
  *   myChecks and myFeedback are the user's answers to the community check and feedback notes, kept on this device
@@ -214,6 +231,8 @@ export const state = {
   /* the language of the interface, saved as `lang` (js/i18n.js reads the same field before the page draws) */
   lang: currentLang(),
   here: 0,
+  /* true once the first-visit question about the diet was answered or skipped (js/ui/profile.js) */
+  dietAsked: false,
 };
 
 /**
@@ -680,6 +699,7 @@ export async function loadData() {
     restore();
     fitCache.clear();
     startWalkNet();
+    startPlaces();
   }
 }
 
@@ -1254,7 +1274,7 @@ export function eatCount(venue, profile = state.profile) {
   /** @type {MenuCount | null} */
   const menu = venue ? menuCountOf(venue) : null;
   if (!menu) return null;
-  return { n: profile.base === 'vegan' ? menu.vegan : menu.vegan + menu.veg, total: menu.dishes, url: menu.url, d: menu.d };
+  return { n: profile.base === 'vegan' ? menu.vegan : menu.vegan + menu.veg, total: menu.dishes, url: menu.url, d: menu.d, vegan: profile.base === 'vegan' };
 }
 
 /**
@@ -1271,14 +1291,15 @@ export function pinNumber(n) {
  * @param {EatCount} count The count (eatCount()).
  * @param {string | {cat?: string} | null} [word] The measure word as text, or the venue whose items are counted
  *   (itemWord() then gives the word in the form that fits the count: 道 or 样, "plat" or "plats"); dishes by default.
- * @returns {string} For example "能吃 12 道（按菜单标注）" ("Pour toi : 12 plats (selon le menu)" in French); for 0
- *   "菜单上没有标注你能吃的".
+ * @returns {string} For example "菜单标素 12 道" ("菜单标纯素 12 道" for a 纯素 profile; "Au menu : 12 plats végé" in
+ *   French); for 0 "菜单上没有标素的菜". It says what the menu labels, never that the user can eat it: 五辛, eggs and
+ *   the rest of a profile are not on the labels.
  */
 export function eatWords(count, word) {
   if (count.n <= 0) return t('eat.none.menu');
   /** @type {string} */
   const measure = typeof word === 'string' ? word : itemWord(word || null, count.n);
-  return t('eat.countMenu', { n: count.n, word: measure });
+  return t(count.vegan ? 'eat.countMenuVegan' : 'eat.countMenu', { n: count.n, word: measure });
 }
 
 /**
@@ -1287,6 +1308,7 @@ export function eatWords(count, word) {
  * @returns {string} For example "蛋奶", "œufs et lait" or "eggs and dairy".
  */
 export function unknownOfBase(base) {
+  if (base === 'flex') return t('fit.unknown.ovo');
   return t(base === 'vegan' ? 'fit.unknown.vegan' : base === 'lacto' ? 'fit.unknown.lacto' : 'fit.unknown.ovo');
 }
 
@@ -1298,6 +1320,11 @@ export function unknownOfBase(base) {
  * diet:vegan=no for 纯素). A vegetarian place is not hidden from a vegan: its tag says nothing against vegan dishes.
  * The notes name every other thing the profile avoids: 五辛 is never tagged in OpenStreetMap (always "未知"), gluten
  * uses diet:gluten_free when present, the rest are unknown.
+ * The rule for meat-centred places (meatCentred): for every base but 有素就行 (纯素, 奶素, 蛋奶素, 蛋素), a place with
+ * only vegetarian options whose main cuisine is meat or fish (burger, chicken, kebab, steak house...) is level no: its
+ * tags only say a meatless dish exists, and such kitchens usually share the fryer, the grill and the stock. It is not
+ * counted as 适合 and is left out of the list while 只看适合我的 is on. A tag that says it has vegan dishes
+ * (diet:vegan=yes or only) or is vegetarian only keeps it in. 有素就行 keeps every place with options.
  * @param {Venue} venue A real venue.
  * @param {Profile} [profile] The profile; the current one by default.
  * @returns {DietFit} The level, the line for the venue page, the short words for the list and the pins, the notes,
@@ -1305,6 +1332,9 @@ export function unknownOfBase(base) {
  */
 export function dietFit(venue, profile = state.profile) {
   if (isPending(venue)) return pendingFit(venue, profile);
+  if (profile.base !== 'flex' && meatCentred(venue)) {
+    return { level: 'no', label: t('fit.meat.label'), short: t('fit.meat.short'), notes: fitNotes(venue.osm || {}, profile), veganListed: false };
+  }
   /** @type {boolean} */
   const current = profile === state.profile;
   /** @type {DietFit | undefined} */
@@ -1328,7 +1358,7 @@ export function dietFit(venue, profile = state.profile) {
   } else if (base === 'vegan' && vegan === 'no') {
     fit = { level: 'no', label: t('fit.noVegan.label'), short: t('fit.noVegan.short'), notes: [], veganListed: false };
   } else if (venue.kind === 'vegetarian') {
-    if (base === 'ovo-lacto') fit = { level: 'fits', label: t('fit.veg.label'), short: t('kind.vegetarian'), notes: [], veganListed };
+    if (base === 'ovo-lacto' || base === 'flex') fit = { level: 'fits', label: t('fit.veg.label'), short: t('kind.vegetarian'), notes: [], veganListed };
     else if (base === 'vegan' && veganListed) fit = { level: 'ask', label: vegan === 'limited' ? t('fit.vegVeganLimited.label') : t('fit.vegVegan.label'), short: vegan === 'limited' ? t('fit.veganLimited.short') : t('fit.veganOptions.short'), notes: [], veganListed };
     else {
       /** @type {string} */
@@ -1345,6 +1375,23 @@ export function dietFit(venue, profile = state.profile) {
   fit.notes = fitNotes(facts, profile);
   if (current) fitCache.set(venue.id, fit);
   return fit;
+}
+
+/**
+ * Tell whether a real venue is built around meat or fish and only offers vegetarian options: its kind is options,
+ * its main (first) cuisine tag is in MEAT_CUISINES, and its tags do not say it has vegan dishes (diet:vegan yes or
+ * only) or is vegetarian only. See dietFit for what follows from it.
+ * @param {Venue} venue A real venue.
+ * @returns {boolean} True for such a place.
+ */
+export function meatCentred(venue) {
+  if (venue.kind !== 'options') return false;
+  /** @type {OsmFacts | Record<string, string>} */
+  const facts = venue.osm || {};
+  if (facts.vegan === 'yes' || facts.vegan === 'only' || facts.veg === 'only') return false;
+  /** @type {string} */
+  const main = String(facts.cuisine || venue.cuisine || '').split(/[;,]/)[0].trim().toLowerCase();
+  return MEAT_CUISINES.includes(main);
 }
 
 /**
@@ -1426,8 +1473,10 @@ export function fold(text) {
 
 /**
  * Tell whether a venue passes one word of the search box: a department word (departmentOfWord: "93", "93省",
- * "Seine-Saint-Denis", "塞纳-圣但尼") matches only the venue's department; any other word is looked for in the
- * venue's search text.
+ * "Seine-Saint-Denis", "塞纳-圣但尼") matches only the venue's department; an arrondissement word ("13e", "13区",
+ * "75013") only the venue's arrondissement; a synonym (SYNONYMS: 素食, vegan, 麻辣烫, falafel...) the venue's kind or
+ * cuisine, as a whole word; any other word is looked for in the venue's search text, and a word of FUZZY_MIN letters
+ * or more may be one letter off a word of it.
  * @param {Venue} venue The venue.
  * @param {string} word One folded word of the query.
  * @param {string} hay The venue's search text (searchText).
@@ -1436,19 +1485,82 @@ export function fold(text) {
 function wordMatches(venue, word, hay) {
   /** @type {string | null} */
   const dep = departmentOfWord(word);
-  return dep !== null ? (venue.dep || '75') === dep : hay.includes(word);
+  if (dep !== null) return (venue.dep || '75') === dep;
+  /** @type {number} */
+  const arr = arrOfWord(word);
+  if (arr) return inParis(venue) && Number(venue.arr) === arr;
+  /** @type {import('./search-words.js').Synonym | null} */
+  const synonym = synonymOf(word);
+  if (synonym) return synonymMatches(synonym, { kind: venue.kind, cuisineTags: cuisineTags(venue) });
+  return hay.includes(word) || (!exactAnywhere(word) && fuzzyHit(word, hay.split(/[^\p{L}\p{N}]+/u)));
 }
 
-/** The communes of the real venues outside Paris, folded name -> official name, built once per venue list. @type {{venues: Venue[] | null, names: Map<string, string>}} */
+/** Whether a folded word is found as it is in some venue's search text, per word, for the venue list it was worked out on. @type {{venues: Venue[] | null, words: Map<string, boolean>}} */
+const exactWords = { venues: null, words: new Map() };
+
+/**
+ * Tell whether a word of the search is found as it is in the search text of at least one venue. The typo tolerance
+ * only helps a word that finds nothing at all ("falafal"): "marne" is not widened to "maine".
+ * @param {string} word One folded word.
+ * @returns {boolean} True when some venue has it.
+ */
+function exactAnywhere(word) {
+  if (exactWords.venues !== data.venues) {
+    exactWords.venues = data.venues;
+    exactWords.words = new Map();
+  }
+  /** @type {boolean | undefined} */
+  const known = exactWords.words.get(word);
+  if (known !== undefined) return known;
+  /** @type {boolean} */
+  const found = data.venues.some((venue) => searchText(venue).includes(word));
+  exactWords.words.set(word, found);
+  return found;
+}
+
+/**
+ * Give the cuisine tags of a venue, lower case, as OpenStreetMap writes them ("chinese", "hot_pot").
+ * @param {Venue} venue The venue.
+ * @returns {string[]} The tags, possibly none.
+ */
+function cuisineTags(venue) {
+  return String((venue.osm && venue.osm.cuisine) || venue.cuisine || '').toLowerCase().split(/[;,]/).map((tag) => tag.trim()).filter(Boolean);
+}
+
+/** The communes of the inner ring by folded name and postcode (placeIndexOf), once data/map/communes.json is read. @type {Map<string, import('./search-words.js').PlaceEntry>} */
+let placeIndex = new Map();
+
+/** The communes of the real venues outside Paris, folded name -> official name, built once per venue list (used until the communes file is read). @type {{venues: Venue[] | null, names: Map<string, string>}} */
 const communeIndex = { venues: null, names: new Map() };
 
 /**
+ * Use the communes of a parsed data/map/communes.json for the search box (a commune's name or postcode moves the map
+ * there and lists what is around).
+ * @param {unknown} file The parsed file.
+ * @returns {void}
+ */
+export function usePlaces(file) {
+  placeIndex = placeIndexOf(file);
+}
+
+/**
+ * Read data/map/communes.json for the search box, without holding up the start; a missing file leaves the communes of
+ * the venues themselves.
+ * @returns {void}
+ */
+function startPlaces() {
+  getJson(AREA_FILES.communes, null).then((file) => usePlaces(file));
+}
+
+/**
  * Tell what place the whole search query names, if any: a department (departmentOfWord: "93", "Val-de-Marne",
- * "塞纳-圣但尼省") or a commune of the inner ring that has real venues ("Saint-Denis", "montreuil"). The list puts the
- * venues of a named commune first, and the map frames that place's venues.
+ * "塞纳-圣但尼省"), an arrondissement of Paris ("13e", "13区", "13ème", "75013"), or a commune of the inner ring or
+ * its postcode ("Thiais", "choisy-le-roi", "94320"). A commune is a place to go to, not a word to find: the list then
+ * shows every place that passes the filters, nearest that commune first (around), and the map moves there.
  * @param {string} [query] Search text; the current one by default.
- * @returns {{dep: string | null, commune: string | null} | null} The department code or the official commune name,
- *   or null when the query is not a place.
+ * @returns {{dep: string | null, commune: string | null, arr: number, around: {lon: number, lat: number} | null} | null}
+ *   The department code, the official commune name or the arrondissement, and for a commune the point to list around;
+ *   null when the query is not a place.
  */
 export function queryPlace(query = state.query) {
   /** @type {string} */
@@ -1456,29 +1568,38 @@ export function queryPlace(query = state.query) {
   if (!needle) return null;
   /** @type {string | null} */
   const dep = /\s/.test(needle) ? null : departmentOfWord(needle);
-  if (dep !== null) return { dep, commune: null };
+  if (dep !== null) return { dep, commune: null, arr: 0, around: null };
+  /** @type {import('./search-words.js').WordPlace | null} */
+  const named = placeOfQuery(needle, placeIndex);
+  if (named && named.kind === 'arr') return { dep: null, commune: null, arr: named.arr, around: null };
+  if (named && named.kind === 'commune') return { dep: null, commune: named.entry.name, arr: 0, around: { lon: named.entry.lon, lat: named.entry.lat } };
   if (communeIndex.venues !== data.venues) {
     communeIndex.venues = data.venues;
     communeIndex.names = new Map(data.venues.filter((venue) => !inParis(venue) && venue.commune).map((venue) => [fold(venue.commune), String(venue.commune)]));
   }
   /** @type {string | undefined} */
   const commune = communeIndex.names.get(needle);
-  return commune ? { dep: null, commune } : null;
+  if (!commune) return null;
+  /** @type {Venue[]} */
+  const inside = data.venues.filter((venue) => venue.commune === commune);
+  return { dep: null, commune, arr: 0, around: { lon: inside.reduce((sum, venue) => sum + venue.lon, 0) / inside.length, lat: inside.reduce((sum, venue) => sum + venue.lat, 0) / inside.length } };
 }
 
 /**
  * Tell whether a venue lies in the place queryPlace() found.
  * @param {Venue} venue The venue.
- * @param {{dep: string | null, commune: string | null}} place The place.
+ * @param {{dep: string | null, commune: string | null, arr?: number}} place The place.
  * @returns {boolean} True inside it.
  */
 export function inQueryPlace(venue, place) {
   if (place.dep !== null) return (venue.dep || '75') === place.dep;
+  if (place.arr) return inParis(venue) && Number(venue.arr) === place.arr;
   return !inParis(venue) && venue.commune === place.commune;
 }
 
 /**
- * Tell whether a venue passes the search box and the filters (not the 只看我能吃 setting).
+ * Tell whether a venue passes the search box and the filters (not the 只看我能吃 setting). A whole query that names a
+ * commune (queryPlace().around) filters nothing: the list is ordered around it instead (results()).
  * @param {Venue} venue The venue to test.
  * @param {string} [query] Search text; the current one by default.
  * @param {Filters} [filters] Filters; the current ones by default.
@@ -1493,6 +1614,13 @@ export function passesFilters(venue, query = state.query, filters = state.filter
   /** @type {string} */
   const needle = fold(query).trim();
   if (!needle) return true;
+  /** @type {{around: {lon: number, lat: number} | null} | null} */
+  const place = queryPlace(query);
+  if (place && place.around) return true;
+  if (place && place.arr) return inQueryPlace(venue, place);
+  /** @type {import('./search-words.js').Synonym | null} */
+  const whole = /\s/.test(needle) ? synonymOf(needle) : null;
+  if (whole) return synonymMatches(whole, { kind: venue.kind, cuisineTags: cuisineTags(venue) });
   /** @type {string} */
   const hay = searchText(venue);
   return needle.split(/\s+/).every((word) => wordMatches(venue, word, hay));
@@ -1500,13 +1628,29 @@ export function passesFilters(venue, query = state.query, filters = state.filter
 
 /**
  * Order two result rows for "离我最近": nearest first, but a place closed for the rest of the day comes after
- * every place that is open or still opens today, so the top of the list is somewhere the user can still go.
+ * every place that is open or still opens today, so the top of the list is somewhere the user can still go. Within
+ * the same band of NEAR_BAND metres, vegan and vegetarian places come before places with options (kindRank): a vegan
+ * place 350 m away is listed before a burger place with a salad 300 m away. Bands keep the order consistent.
  * @param {VenueRow} a One row.
  * @param {VenueRow} b The other row.
  * @returns {number} Negative when a comes first.
  */
 function byDistance(a, b) {
-  return Number(closedForToday(a.venue)) - Number(closedForToday(b.venue)) || a.distance.meters - b.distance.meters;
+  return Number(closedForToday(a.venue)) - Number(closedForToday(b.venue))
+    || Math.floor(a.distance.meters / NEAR_BAND) - Math.floor(b.distance.meters / NEAR_BAND)
+    || kindRank(a.venue) - kindRank(b.venue)
+    || a.distance.meters - b.distance.meters;
+}
+
+/**
+ * Rank a venue's kind for the order of equally near places: vegan and vegetarian places first, then the places with
+ * options, then those with limited options.
+ * @param {Venue} venue The venue.
+ * @returns {number} 0 for a vegan or vegetarian place, 1 for options, 2 for limited options or a new place.
+ */
+function kindRank(venue) {
+  if (venue.kind === 'vegan' || venue.kind === 'vegetarian') return 0;
+  return venue.kind === 'options' && venue.level !== 'limited' ? 1 : 2;
 }
 
 /**
@@ -1570,13 +1714,15 @@ export function results() {
   /** @type {Record<string, (a: VenueRow, b: VenueRow) => number>} */
   const sorters = { distance: byDistance, fit: byFit, name: byName };
   rows.sort(sorters[sortInUse()] || byDistance);
-  /** @type {{dep: string | null, commune: string | null} | null} */
+  /** @type {ReturnType<typeof queryPlace>} */
   const place = queryPlace();
-  if (place && place.commune) {
-    /* a commune's own places before the Paris places on a street named after it ("Rue de Montreuil") */
-    /** @type {VenueRow[]} */
-    const inside = rows.filter((row) => inQueryPlace(row.venue, place));
-    rows.splice(0, rows.length, ...inside, ...rows.filter((row) => !inQueryPlace(row.venue, place)));
+  if (place && place.around) {
+    /* a commune is a place to go to: what is around it comes first, its own places among them */
+    /** @type {{lon: number, lat: number}} */
+    const at = place.around;
+    /** @type {(row: VenueRow) => number} */
+    const away = (row) => Math.hypot((row.venue.lon - at.lon) * Math.cos((at.lat * Math.PI) / 180), row.venue.lat - at.lat);
+    rows.sort((a, b) => away(a) - away(b));
   }
   /** @type {VenueRow[]} */
   const listed = state.mine ? rows.filter((row) => row.fit.level !== 'no') : rows;
