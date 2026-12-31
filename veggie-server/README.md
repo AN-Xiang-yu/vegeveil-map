@@ -7,6 +7,7 @@
 3. 公交实时下一班：要调用 IDFM 的 PRIM 接口，需要 API key，key 绝不能放进浏览器。由服务器统一去拉，用户只读服务器里的数据，所以用户再多，PRIM 调用次数也不会变（见下面的「实时数据：中心拉取」和 `LOADTEST.md`）。
 4. 每周刷新数据（OSM 店铺、GTFS 时刻表、核对信息），见 `jobs/refresh.md`。
 5. 店铺列表每天自动更新：服务器每天向 Overpass 发一次查询，app 从服务器拿列表，用户从不直接调用 OpenStreetMap 的服务（见下面的「店铺列表：每天更新一次」）。
+6. 店家官网的营业时间、电话和节假日休息通知：服务器每晚按固定规则去看店家自己的网站（见下面的「店家官网：定时抓取」）。
 
 只用 Node 22 自带的模块（`node:http`、`node:sqlite`、`node:crypto`），没有任何 npm 依赖，不用 `npm install`。
 
@@ -27,7 +28,7 @@ curl http://127.0.0.1:8787/healthz
 node --test veggie-server/test/
 ```
 
-共 62 个测试（其中 8 个是每天的店铺列表：和 `tools/fetch_osm.py` 同样的查询框和字段、正常更新和变化记录、规定时间前不查、429 后换第二个实例、每天最多 3 次（重启也不会多）、缩水保护、坏回复、gzip 和 ETag/304）：输入校验、和 app 常量是否一致、限流、CORS、请求体大小、两人确认规则、时间窗口、过期删除、SIRI 解析（含一条真实 PRIM 返回）、中心拉取的调度（间隔、热门站的过期和上限、按站拉、失败后 10 秒不再问、熔断、开关、每秒最多 4 次且同时最多 2 个、夜间放慢、按 PRIM 配额头摊平和分级、两种 429、计数重启后不丢）、对着假 PRIM 服务器的配额倒数和缓存命中、用户请求绝不触发 PRIM 调用、ETag 和 304、过期标记、SSE 推送、单独线程解析、旧的按需代理。测试不联网，PRIM 换成假服务器（`test/fake-prim.js`）。
+共 73 个测试（其中 11 个是店家官网的定时抓取：时段分布、robots.txt、调度、304 和同样内容、Retry-After 退避、robots 禁止和 Crawl-delay 间隔、失败计数和放慢、每晚预算和开关、/api/site-facts 的 ETag，以及调用真实 Python 读取器的端到端；8 个是每天的店铺列表：和 `tools/fetch_osm.py` 同样的查询框和字段、正常更新和变化记录、规定时间前不查、429 后换第二个实例、每天最多 3 次（重启也不会多）、缩水保护、坏回复、gzip 和 ETag/304）：输入校验、和 app 常量是否一致、限流、CORS、请求体大小、两人确认规则、时间窗口、过期删除、SIRI 解析（含一条真实 PRIM 返回）、中心拉取的调度（间隔、热门站的过期和上限、按站拉、失败后 10 秒不再问、熔断、开关、每秒最多 4 次且同时最多 2 个、夜间放慢、按 PRIM 配额头摊平和分级、两种 429、计数重启后不丢）、对着假 PRIM 服务器的配额倒数和缓存命中、用户请求绝不触发 PRIM 调用、ETag 和 304、过期标记、SSE 推送、单独线程解析、旧的按需代理。测试不联网，PRIM 换成假服务器（`test/fake-prim.js`），店家网站换成假网站（`test/fake-sites.js`，用虚拟时钟，不真的等）。
 
 ## 接口
 
@@ -44,6 +45,7 @@ node --test veggie-server/test/
 | GET | `/api/departures/stream?stops=IDFM:1,IDFM:2` | 可选：用 Server-Sent Events 推送最多 10 个站的更新（默认关闭） |
 | GET | `/api/venues` | 每天更新的店铺列表（服务器存的最后一份合格列表，不会触发 Overpass 调用） |
 | GET | `/api/venues/changes` | 最近 30 天每天新增、删除、改动的店铺 id |
+| GET | `/api/site-facts` | 从店家官网读到的营业时间、电话和休息通知（格式同 `veggie-map/data/site-facts.json`，强 ETag、gzip、304，同 `/api/venues`） |
 
 ### POST /api/feedback
 
@@ -213,9 +215,41 @@ SIRI Lite 的格式参考的是 PRIM 官方文档（"Prochains passages" 接口�
 
 文件（路径都可以用环境变量改）：`VENUES_FILE` 是最后一份合格列表（就是 `/api/venues` 的内容），`VENUES_CHANGES_FILE` 是 30 天的变化记录，`VENUES_STATE_FILE` 是当天问了几次。都是先写临时文件再改名，不会留下半个文件。启动时先读 `VENUES_FILE`，没有就读 `VENUES_SEED_FILE`（默认 app 自带的 `veggie-map/data/osm-venues.json`），所以第一天就有缩水保护的基准。
 
-没有跟着每天更新的：`veggie-map/data/freshness.json`（Overture、Sirene、卫生检查的核对）、`site-facts.json`、`menu-counts.json` 这些是单独的文件，`osm-venues.json` 本身不带这些字段，所以服务器的列表也不带，那几个文件保持原样，还是按 `jobs/refresh.md` 每周重建。每天新出现的店在它们重建之前没有这些核对信息。
+没有跟着每天更新的：`veggie-map/data/freshness.json`（Overture、Sirene、卫生检查的核对）、`site-facts.json`、`menu-counts.json` 这些是单独的文件，`osm-venues.json` 本身不带这些字段，所以服务器的列表也不带，那几个文件保持原样，还是按 `jobs/refresh.md` 每周重建（`site-facts.json` 现在另由服务器每晚更新，见「店家官网：定时抓取」）。每天新出现的店在它们重建之前没有这些核对信息。
 
 app 这边：`veggie-map/js/store.js` 只在页面里有 `<meta name="veggie-api" content="...">` 时才问 `/api/venues`（3 秒超时；content 写服务器地址，同源写 `/`；没有这个标签或为空就是静态版本，不发请求），拿不到就用自带的 `data/osm-venues.json`。列表页、地图和店铺页上已有的数据日期（"数据 {day}"）显示的是 `osmBase`，所以服务器更新以后它自己就会变。app 和服务器不同源时，要把 app 的网址写进 `ALLOWED_ORIGINS`。
+
+## 店家官网：定时抓取
+
+`src/sitefacts-job.js` 每晚去看有 `website` 的店家自己的网站，读出营业时间、电话、节假日休息或特别时间、「已关门 / 已搬家」的说法，写成 `/api/site-facts`（和 `veggie-map/data/site-facts.json` 同格式，app 有服务器时优先用它）。读页面的规则只有一份：服务器把下载到的页面交给 `veggie-map/tools/freshness/site_facts.py --extract`（Python 3.12+，和 `jobs/refresh.sh` 一样的依赖），所以和每周手动重建的结果完全一样。
+
+**时间表**
+
+- 每晚一次，巴黎时间 `SITEFACTS_HOUR` 点开始（默认 2 点），最多跑 `SITEFACTS_WINDOW_HOURS` 小时（默认 4）。
+- 每家店每周一次：按店铺 id 的哈希固定到一周里的某一天、窗口里的某一小时，所以每晚的量差不多，同一家店总在同一个时间被看。错过了（服务器停机）最多 8 天内补上。
+- 每天看：未来 30 天内有休息或特别时间通知的店，以及每天店铺列表里新出现（或换了网址）的店。
+- 连续 `SITEFACTS_FAIL_LIMIT` 次（默认 4 次）打不开的网站，在数据里标 `unreachable`（app 不显示任何提示，只是不再用它的通知），改成每月看一次；打开成功一次就恢复每周。
+
+**礼貌**
+
+- 先读 `robots.txt`，缓存 24 小时；遵守 `Disallow` 和 `Crawl-delay`（最多按 60 秒算）。`robots.txt` 是 401/403 时当作全部禁止。
+- 同一个主机最少隔 `SITEFACTS_HOST_GAP_MS`（默认 5 秒）一次请求；全局同时最多 `SITEFACTS_CONCURRENCY` 个（默认 4）。
+- 每个请求超时 15 秒，页面最多读 2 MB；每家店每次最多 4 页：首页，加上首页链到的同一网站的几页（营业时间、联系、菜单、新闻一类）。
+- 只看店家自己的网站，不跟到别的网站，不登录，不碰点评和外卖平台。
+- `User-Agent` 是 `VeggieMapPrototype/0.1 (+联系网址)`，联系网址用 `SITEFACTS_CONTACT_URL` 设（上线前要设成项目的说明页；没设时启动日志会警告）。不写任何人的名字或邮箱。
+
+**条件请求**：每页存 `ETag`、`Last-Modified` 和内容哈希，下次带 `If-None-Match` / `If-Modified-Since`。回 304 或内容哈希没变就不重新解析。
+
+**重试**：超时、网络错误、5xx、429 算暂时失败，按指数退避重试（有 `Retry-After` 就按它等，最多 2 分钟），每次最多 3 次。首页 404 或 410 只在数据里标 `gone` 留给人看，从不自动删店。
+
+**安全**
+
+- 开关：`SITEFACTS_ENABLED=0` 完全不发请求；`SITEFACTS_KILL_FILE` 指的文件存在时也不发，删掉就恢复，不用重启。
+- 每晚最多 `SITEFACTS_MAX_REQUESTS` 个请求（默认 3000，含 robots.txt），用完就停到第二晚。
+- 每次跑完写一行日志：`sitefacts: run done: N venues, X visited, Y 304, Z same hash, W changed, V failed, U facts changed, R requests (tonight r/max)`。
+- 状态文件 `SITEFACTS_STATE_FILE` 只存每页的验证头、哈希和读出的事实，从不存网页原文。
+
+启动时先读 `SITEFACTS_FILE`，没有就读 `SITEFACTS_SEED_FILE`（默认 app 自带的 `data/site-facts.json`）。
 
 ## 环境变量
 
@@ -263,6 +297,15 @@ app 这边：`veggie-map/js/store.js` 只在页面里有 `<meta name="veggie-api
 | `VENUES_OVERPASS_URLS` | `https://overpass-api.de/api/interpreter,https://overpass.openstreetmap.fr/api/interpreter` | 第一个和（失败后才用的）第二个公共实例，逗号分隔，最多两个 |
 | `VENUES_TIMEOUT_MS` | `200000` | 客户端超时 |
 | `VENUES_MAX_SHRINK_PERCENT` | `10` | 新列表最多比上一份少百分之几 |
+| `SITEFACTS_ENABLED` / `SITEFACTS_KILL_FILE` | `1` / 无 | 店家官网抓取的开关（见「店家官网：定时抓取」） |
+| `SITEFACTS_HOUR` / `SITEFACTS_WINDOW_HOURS` | `2` / `4` | 巴黎时间几点开始、最多跑几小时 |
+| `SITEFACTS_HOST_GAP_MS` / `SITEFACTS_CONCURRENCY` | `5000` / `4` | 同一主机两次请求的最短间隔、全局同时请求数 |
+| `SITEFACTS_MAX_REQUESTS` | `3000` | 每晚最多请求数 |
+| `SITEFACTS_TIMEOUT_MS` / `SITEFACTS_MAX_BYTES` / `SITEFACTS_MAX_PAGES` | `15000` / `2000000` / `4` | 超时、每页最多字节、每家店每次最多几页 |
+| `SITEFACTS_MAX_CRAWL_DELAY_MS` / `SITEFACTS_MAX_RETRY_AFTER_MS` / `SITEFACTS_TRIES` / `SITEFACTS_FAIL_LIMIT` | `60000` / `120000` / `3` / `4` | Crawl-delay 上限、Retry-After 上限、每次最多试几次、连续几次失败算打不开 |
+| `SITEFACTS_CONTACT_URL` | 占位地址 | 写进 `User-Agent` 的联系网址 |
+| `SITEFACTS_FILE` / `SITEFACTS_STATE_FILE` / `SITEFACTS_SEED_FILE` | `site-facts-latest.json` / `site-facts-state.json` / `veggie-map/data/site-facts.json` | 最新事实、抓取状态、还没跑过时给的文件 |
+| `SITEFACTS_PYTHON` / `SITEFACTS_SCRIPT` | `python3` / `veggie-map/tools/freshness/site_facts.py` | 读页面用的 Python 和脚本 |
 
 密钥（`HASH_SECRET`、`PRIM_API_KEY`）只放在服务器的环境变量或托管平台的 secret 里，不要写进仓库。
 

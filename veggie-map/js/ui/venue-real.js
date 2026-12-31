@@ -15,6 +15,7 @@ import { weekRows } from '../osm-hours.js';
 import { eatCount, eatWords, menuCountOf } from '../store.js';
 import { factAge, factAgeText, closureSignal, questionsFor, confirmLine, CONFIRMS_NEEDED, STALE_MONTHS } from '../trust.js';
 import { navSectionMarkup } from './venue-nav.js';
+import { siteNotice, siteUseOf, noticeText, parisToday } from '../site-facts.js';
 import { freshMarkup, feedbackMarkup } from './fresh.js';
 
 /**
@@ -323,9 +324,32 @@ function headMarkup(venue, spotlit) {
       <p class="venue-head__fit" data-part="head-fit"></p>
       ${spotlit ? proofMarkup(venue, distance) : ''}
       ${(spotlit && openState(venue).unknown) || !hasHours(venue) ? '' : html`<p class="venue-head__fact" data-part="open-line">${raw(openLineMarkup(venue))}</p>`}
+      ${raw(siteNoticeMarkup(venue))}
       ${datesMarkup(venue)}
       ${!spotlit && Number.isFinite(distance.meters) ? html`<p class="venue-head__fact">${t('fresh.way', { direction: distance.direction, distance: formatMeters(distance.meters), walk: distance.minutes > FAR_WALK ? t('fresh.far') : t('fresh.walk', { minutes: formatMinutes(distance.minutes) }), how: wayWord(distance) })}</p>` : ''}
     </header>`;
+}
+
+/**
+ * Build the one line about a closure or special hours the venue's own website announces for now or the next 30 days,
+ * linked to the page that says so.
+ * @param {Venue} venue A real venue.
+ * @returns {string} The line, or '' when the site announces nothing.
+ */
+export function siteNoticeMarkup(venue) {
+  /** @type {import('../site-facts.js').SiteNotice | null} */
+  const notice = siteNotice(venue, parisToday());
+  if (!notice) return '';
+  return html`<p class="venue-head__fact venue-head__notice" data-part="site-notice"><a class="venue-out" href="${notice.url}" target="_blank" rel="noopener">${noticeText(notice)}${outWords(t('fresh.site'))}</a></p>`;
+}
+
+/**
+ * Say, in small print linked to the page, that a value came from the venue's own website.
+ * @param {string} url The page it was read on.
+ * @returns {string} The note.
+ */
+function fromSiteMarkup(url) {
+  return html`<a class="venue-fine venue-out" href="${url}" target="_blank" rel="noopener">${t('site.from')}${outWords(t('fresh.site'))}</a>`;
 }
 
 /**
@@ -547,6 +571,8 @@ function hoursMarkup(venue) {
   const rows = venue.parsed ? weekRows(venue.parsed) : [];
   /** @type {number} */
   const today = nowParis().day;
+  /** @type {import('../site-facts.js').SiteUse | null} */
+  const site = siteUseOf(venue);
   if (!hasHours(venue)) return '';
   /** @type {string} */
   let body = '';
@@ -563,7 +589,7 @@ function hoursMarkup(venue) {
     <section class="venue-section" aria-labelledby="venue-hours-title">
       <h2 class="section-title" id="venue-hours-title">${t('real.hours.title')}</h2>
       ${body}
-      ${rows.length ? html`<p class="venue-fine">${t('real.hours.fine')}</p>` : ''}
+      ${rows.length ? html`<p class="venue-fine">${t('real.hours.fine')}${site && site.hours ? html` ${raw(fromSiteMarkup(site.hoursUrl))}` : ''}</p>` : ''}
     </section>`;
 }
 
@@ -585,7 +611,9 @@ function linksMarkup(venue) {
   const rows = [];
   if (address) rows.push({ label: t('venue.address'), body: html`<span class="venue-info__line">${address}</span>` });
   if (site) rows.push({ label: t('venue.website'), body: html`<a class="venue-out" href="${site}" target="_blank" rel="noopener">${hostOf(site)}${outWords(t('fresh.site'))}</a>` });
-  if (tel) rows.push({ label: t('real.info.phone'), body: html`<a class="venue-out" href="${tel}">${facts.phone}<span class="sr-only">${t('real.info.call')}</span></a>` });
+  /** @type {import('../site-facts.js').SiteUse | null} */
+  const fromSite = siteUseOf(venue);
+  if (tel) rows.push({ label: t('real.info.phone'), body: html`<a class="venue-out" href="${tel}">${facts.phone}<span class="sr-only">${t('real.info.call')}</span></a>${fromSite && fromSite.phone ? html` ${raw(fromSiteMarkup(fromSite.phoneUrl))}` : ''}` });
   return html`
     <section class="venue-section venue-info-section" aria-labelledby="venue-info-title">
       <h2 class="section-title" id="venue-info-title" tabindex="-1">${t('real.info.title')}</h2>

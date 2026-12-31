@@ -7,7 +7,7 @@
  * @typedef {{id: string, name: string, kind: 'vegan' | 'vegetarian' | 'options' | 'pending', cat: string, cuisine: string,
  *   cuisineZh: string[], arr: number, street: string, postcode?: string, lon: number, lat: number, dep?: string,
  *   commune?: string, source: 'osm' | 'overture', level?: 'yes' | 'limited', osm?: OsmFacts, parsed?: Hours,
- *   hint?: 'vegan' | 'vegetarian', overture?: NewPlaceFacts}} Venue A venue of the open data: a place of
+ *   hint?: 'vegan' | 'vegetarian', overture?: NewPlaceFacts, site?: import('./site-facts.js').SiteUse}} Venue A venue of the open data: a place of
  *   OpenStreetMap (source 'osm', built by cleanOsmVenue) with only the facts the file has, no invented fact at all.
  *   dep is the department ("75" Paris, "92", "93" or "94" the inner ring), commune the commune ("Paris" in 75); arr
  *   (1-20) is set in Paris only, 0 elsewhere.
@@ -62,6 +62,7 @@ import { KIND, CAT, AVOID_OPTIONS, avoidLabel, itemWord, coveredByBase, inParis,
 import { loadWalkNet, streetMetres, walkRoute, WALK_SPEED } from './walk-route.js';
 import { parseHours, hoursAt, clockOf } from './osm-hours.js';
 import { useFreshness, cleanNewPlaces, FRESHNESS_FILE } from './trust.js';
+import { readSiteFacts, cleanSiteFacts, applySiteFacts } from './site-facts.js';
 import { currentLang, LANGS, t, listSep, weekdayName, formatDistance, distanceParts, formatDate as formatCalendar } from './i18n.js';
 
 /** @type {string} */
@@ -808,14 +809,15 @@ async function readVenueList() {
 }
 
 /**
- * Load the venues (the server's daily list, else data/osm-venues.json), the menu counts and the new places of Overture.
+ * Load the venues (the server's daily list, else data/osm-venues.json), the menu counts, the facts of the venues' own
+ * websites (the server's, else data/site-facts.json) and the new places of Overture.
  * @returns {Promise<void>} Resolves when the venues are in data.
  */
 async function loadOsm() {
   /** @type {Promise<Venue[]>} */
   const newPlaces = readNewPlaces();
-  /** @type {[unknown, unknown]} */
-  const [osmFile, countsFile] = await Promise.all([readVenueList(), getJson(MENU_COUNTS_FILE, null)]);
+  /** @type {[unknown, unknown, unknown]} */
+  const [osmFile, countsFile, siteFile] = await Promise.all([readVenueList(), getJson(MENU_COUNTS_FILE, null), readSiteFacts(apiBase(), getJson)]);
   /** @type {Record<string, unknown>} */
   const file = isPlain(osmFile) ? /** @type {Record<string, unknown>} */ (osmFile) : {};
   /** @type {Record<string, unknown>} */
@@ -840,6 +842,8 @@ async function loadOsm() {
     data.venues.push(venue);
   }
   data.venueById = new Map(data.venues.map((venue) => [venue.id, venue]));
+  /* the venues' own websites: hours and phone where OpenStreetMap has none, and dated notices (js/site-facts.js) */
+  applySiteFacts(data.venues, cleanSiteFacts(siteFile));
   for (const [id, count] of cleanMenuCounts(countsFile)) menuCounts.set(id, count);
   data.newPlaces = await newPlaces;
   for (const venue of data.newPlaces) data.venueById.set(venue.id, venue);

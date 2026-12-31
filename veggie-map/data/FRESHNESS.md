@@ -16,7 +16,7 @@ Built on 2026-12-26 by the tools in `tools/freshness/` (see "How to rebuild").
 | `sirene` | Base Sirene (INSEE), via the API Recherche d'entreprises, `https://recherche-entreprises.api.gouv.fr/search` (DINUM; free, no key) | Licence Ouverte / Open Licence 2.0 (Etalab) | queried 2026-12-26 |
 | `alimconfiance` | Alim'confiance, results of official food-hygiene inspections (DGAL, ministère de l'Agriculture), [dataset](https://dgal.opendatasoft.com/explore/dataset/export_alimconfiance/), JSON export filtered to departements 75, 92, 93, 94 | Licence Ouverte (Etalab), as stated on the dataset page | export extracted 2026-12-26 |
 | `websites` | The venues' own websites, only the URL in the OSM `website` tag | Nothing is copied: only facts (HTTP status, date, whether keywords appear) | fetched 2026-12-26 |
-| `site-facts` | The venues' own websites (OSM `website` and Overture `website`), home page plus at most 2 pages; written to `data/site-facts.json` | Only facts (structured hours, phone, address, menu URL, keywords, closure and parked signals) | fetched 2026-12-27 |
+| `site-facts` | The venues' own websites (OSM `website` and Overture `website`), home page plus at most 3 pages of the same site; written to `data/site-facts.json`, kept fresh by the server (veggie-server, `src/sitefacts-job.js`) | Only facts (hours, phone, address, menu URL, keywords, dated closure and holiday notices, closure and parked signals) | fetched 2026-12-31 |
 
 Overture rows in this extract came from these source datasets (a row can have several):
 BrightQuery (CDLA-Permissive-2.0), meta (CDLA-Permissive-2.0), Foursquare (Apache-2.0),
@@ -265,6 +265,101 @@ The header `meta` has the build date, the User-Agent, the range of fetch dates a
 - No crawling: hours or phone on a page that is not the home page, a link named like hours / contact /
   info, or a menu link are not seen.
 
+### Version 2 (2026-12-31): text hours, phones, dated notices, freshness
+
+The run of 2026-12-31 (same tool, `tools/freshness/site_facts.py`, with the text readers of
+`tools/freshness/site_notices.py`) adds what small sites write in plain text, and the server keeps the file fresh.
+
+What changed in the method:
+
+- At most 3 linked pages of the same site (was 2): hours / contact / infos / menu / news (`actualites`, `news`).
+  At least 5 s between two requests to the same host (was 2 s), 16 hosts at a time. `1table.fr` (a booking
+  platform) joins the aggregators. The five gambling
+  redirects, Café Pinson's magazine and the parked domains of the review are not fetched (`kind: "set-aside"`).
+- **Hours written in the text**, read only when they come as a strict block after a heading ("Horaires",
+  "Opening hours", "Ouvert du ..."): day groups, time spans, "fermé", "sauf le lundi". Anything else inside the
+  block (a word the reader does not know, a block cut by the page) gives no hours, and `hoursText: "unreadable"`
+  says the site has hours we could not read. Two pages with different hours give none either.
+- **Phones written next to a label** ("Tél", "Téléphone", "Réservation", "Call", "电话"), French numbers only,
+  added after the `tel:` links. `phoneUrl` is the page.
+- **Dated notices** (`notices`, at most 6, nearest first): closures and special hours with their dates, read
+  in French, English and Chinese: "du 24/12 au 02/01", "le 1er janvier", "du lundi 3 au samedi 22 août",
+  "réouverture le 5 janvier", "fermé jusqu'au 8 janvier", "December 24-26", "12月24日至1月2日休息", and the
+  schema.org special dates (`validFrom` / `validThrough` of at most 92 days). A year that is not written is the
+  first one that puts the day on or after the fetch day, checked against a written weekday ("jeudi 31 décembre"
+  must be a Thursday); such a notice has `inferred: true`, and one more than 120 days ahead is dropped. Notices that
+  ended before the fetch day are dropped.
+- Left out on purpose (precision over recall): orders, delivery, booking, events, workshops, menus, the réveillon,
+  brunch, offers, school holidays, an office's closure, "bonnes vacances", a shop's grand opening, any line about a
+  farm ("la ferme du ..."). On a site of several places, a notice that names a branch ("Aligre : 31 décembre") is
+  kept only when that name is in our venue's name, street or commune. A venue whose website is a page deep in a
+  larger site (a shopping centre's shop page) takes notices only from pages under that page. A date with only hours
+  and no notice word ("31 décembre : 9h30-16h") counts only for a public holiday or 24 / 31 December (other days
+  are an event's times). An opening without hours under a closure heading is dropped.
+- **Text facts only for the venue's own site**: the site's name must match ours (`nameAgree: true`), the address
+  must not disagree, the structured data must not list several other places, and the domain must not be parked.
+- **Moved**: strong phrases only ("nous avons déménagé", "we have moved", ...): `moved {phrase, url}`, for a
+  person to check; never removes a venue. `closed` now also has `url`.
+- **Review flags, data only**: `review: "gone"` when the home page answers 404 or 410 (28 venues). Nothing is
+  removed automatically. The server adds `unreachable: true` after 4 failed passes in a row.
+
+New keys (all optional; the old ones are unchanged, so older readers keep working):
+
+| Key | Meaning |
+| --- | --- |
+| `hoursFrom` | `ld` (structured data) or `text` (written in a page) |
+| `hoursUrl` | The page the hours were read on |
+| `hoursText` | `unreadable`: the site writes hours we could not read (then no `hours`) |
+| `phoneUrl` | The page the phone was read on |
+| `prefer` | When the site and OSM disagree: `{hours, phone}` each `site` or `osm`, the newer source (the fetch day against the later of OSM's `check_date` and last edit). The app uses it for the phone only, never for hours |
+| `notices` | `[{type: "closed" \| "hours", from?, to, hours?, opens?, closes?, reopen?, url, d, inferred?}]`, dates `YYYY-MM-DD`; `from` missing for "until" and "reopens" notices; `hours` such as `11:00-16:00` (several spans joined by `,`) |
+| `moved` | `{phrase, url}` |
+| `review` | `gone` |
+| `unreachable` | Set by the server's job after repeated failures |
+
+How the app uses it (`js/site-facts.js`, read by `js/store.js`): the server's `GET /api/site-facts` when
+`<meta name="veggie-api">` is set (4 s timeout), else this file. Hours from the site only when OSM has none,
+marked 来自官网 with a link; the site's phone when OSM has none or when `prefer.phone` is `site` (one number shown,
+never both); one line in the head of the venue page for the current notice or the next one within 30 days
+("官网：12/24–1/2 休息"), linked to its page. Entries of another site, a parked domain or an unreachable site are not
+used.
+
+Counts (run of 2026-12-31, 4 645 requests in 24 minutes, then rebuilt from the cache with the final code):
+
+- 1 193 venues with a website; 30 social, 13 aggregator, 52 disallowed by robots.txt, 9 set aside;
+  **891 sites read**.
+- **Hours found for 341** (219 structured, 122 written in the text); 96 sites write hours we could not read;
+  22 venues have hours from the site and none in OSM.
+- **Phones found for 558**: 410 agree with OSM, **35 differ**, 106 venues have a phone only from the site.
+- **Notices: 37 on 26 venues**, 25 current on the fetch day, 18 starting later.
+- Closed-for-good phrases 2 (Zia, and the old address of Café de la Maison du Zéro Déchet, both as in the first
+  run), moved phrases 0, home page gone (404 / 410) 28, parked 3.
+
+Hand check (2026-12-31, against the cached pages, each fact read against the page's sentence):
+
+- Notices: all 26 venues, **37 / 37 correct** in the final build. The first build of the day had 45 notices on 31
+  venues, 8 of them wrong, which led to the rules above: a shopping centre's own holiday opening given to a shop, the
+  closure of one branch given to another (2), "December 31st & January 1st" read as 31 January, a 2024 grand
+  opening read as next April, school holidays read as a closure, "fermera ses portes le 31 décembre à 17h" read as a
+  whole day, and two days under a closure heading read as openings.
+- Text hours: 9 sampled, 7 correct; the 2 wrong ones ("Ouvert 7j/7 (fermé dimanche midi)" read as Sunday only, and
+  a sports centre's hours given to its restaurant) are now left out by the half-day and page-scope rules.
+- Phones only from the site: 5 sampled, 5 are on the venue's own page (2 written next to a label, 3 as `tel:` links).
+- Overall, the 51 facts checked: 49 / 51 correct before the last two fixes, 49 / 49 of those still given after.
+
+Limits of version 2:
+
+- A year that is not written is inferred; a notice left on a site from an earlier year with the same dates would be
+  read as this year's (the weekday check catches most).
+- Hours written as images or drawn by JavaScript are not seen; most sites still give none.
+- The server's job reads new venues of the daily list within a day, but Overture's new places only when this file
+  is rebuilt.
+
+Refresh: the server re-reads every site once a week (daily for venues with a notice in the next 30 days and for
+new venues), with the same politeness: see `veggie-server/README.md`, 「店家官网：定时抓取」. By hand:
+`python3 -I tools/freshness/site_facts.py [--minutes 30] [--retry-errors] [--offline]`, then
+`python3 -I tools/freshness/test_site_notices.py`.
+
 ## Menu counts from the venues' own menus (`data/menu-counts.json`)
 
 Built on 2026-12-27 by `tools/freshness/menu_counts.py` (standard library plus the `pdftotext` program of
@@ -360,6 +455,7 @@ python3 -I tools/freshness/websites.py [--max 300]
 python3 -I tools/freshness/build.py                   # writes data/freshness.json
 python3 -I tools/freshness/site_facts.py [--minutes 85] [--retry-errors] [--offline]   # data/site-facts.json, resumable
 python3 -I tools/freshness/test_site_facts.py         # tests on hand-written fixtures, no network
+python3 -I tools/freshness/test_site_notices.py       # dated notices, text hours and phones, on fixtures
 python3 -I tools/freshness/menu_counts.py [--minutes 40] [--offline]   # data/menu-counts.json, after site_facts
 python3 -I tools/freshness/test_menu_counts.py        # tests on hand-written menus, no network
 ```

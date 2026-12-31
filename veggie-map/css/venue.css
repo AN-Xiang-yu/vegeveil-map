@@ -352,6 +352,12 @@ html:not(:lang(zh)) .venue-proof__bit {
   color: var(--warn);
 }
 
+/* one line about a closure or special hours announced on the venue's own website (js/site-facts.js) */
+.venue-head__notice a {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 /* ---------- actions ---------- */
 
 .venue-actions {
