@@ -230,3 +230,165 @@
 .venue-check__links + .venue-fine {
   margin-top: 10px;
 }
+
+/* ---------- one-tap reports inside 还开着吗？还是素的吗？ (js/ui/report-view.js) ---------- */
+
+.report-lines {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.report-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--fs-s);
+  text-wrap: pretty;
+}
+
+.report-line svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.report-line--warn {
+  padding: 8px 12px;
+  border-radius: var(--r-m);
+  background: var(--trust-warn-bg);
+  box-shadow: var(--trust-warn-ring);
+  color: var(--warn);
+  font-weight: var(--w-strong);
+}
+
+.report-line--info {
+  color: var(--ink-2);
+}
+
+.report-line--mine {
+  color: var(--ink-3);
+  font-size: var(--trust-fine);
+}
+
+.report-row,
+.report-sheet__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.report-chip {
+  padding: 0 14px;
+}
+
+.report-chip--more {
+  color: var(--ink-2);
+}
+
+.report-fine {
+  margin-top: 8px;
+}
+
+.report-sheet {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.report-sheet__hours {
+  display: grid;
+  gap: 6px;
+}
+
+.report-sheet__send {
+  display: flex;
+  gap: 8px;
+}
+
+.report-sheet__send .field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ---------- 店家提供 and 我是店主 (js/ui/owner-view.js) ---------- */
+
+.venue-owner {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 12px;
+  padding: 10px 14px;
+  border-radius: var(--r-m);
+  background: var(--paper-2);
+  font-size: var(--fs-s);
+  text-wrap: pretty;
+}
+
+.venue-owner__badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-text);
+  font-weight: var(--w-strong);
+}
+
+.venue-owner-link {
+  margin: 4px 0 18px;
+  color: var(--ink-3);
+  font-size: var(--trust-fine);
+  text-align: center;
+}
+
+.owner-week {
+  display: grid;
+  gap: 6px;
+}
+
+.owner-day {
+  display: grid;
+  grid-template-columns: 3.2em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.owner-day__name {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.owner-day__times:disabled {
+  opacity: 0.45;
+}
+
+.owner-day__off {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-s);
+  white-space: nowrap;
+}
+
+.owner-closure {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.owner-closure label {
+  display: grid;
+  gap: 2px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.owner-pair {
+  display: grid;
+  gap: 6px;
+}
+
+.owner-consent span {
+  font-size: var(--trust-fine);
+  color: var(--ink-2);
+}

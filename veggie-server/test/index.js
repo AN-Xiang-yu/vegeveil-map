@@ -10,3 +10,4 @@ import './departures.test.js';
 import './poller.test.js';
 import './realtime.test.js';
 import './venues.test.js';
+import './reports.test.js';

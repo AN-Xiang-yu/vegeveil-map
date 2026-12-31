@@ -11,6 +11,9 @@
  * Venues: GET /api/venues sends the last good daily list of src/venues-job.js (never calls Overpass), gzip when the
  * client accepts it, with a strong ETag (304 on If-None-Match) and a one-hour public cache; GET /api/venues/changes
  * sends the change log of the last 30 days.
+ *
+ * Reports and owner corrections: src/reports-routes.js (POST /api/reports, GET /api/reports/summary,
+ * POST /api/owner-updates, GET /api/overrides).
  */
 
 /**
@@ -30,6 +33,7 @@ import { createLimiter } from './limiter.js';
 import { ipHash, deviceHash } from './hash.js';
 import { validateFeedback, validateCheck, isVenueId, CHECK_QUESTIONS } from './rules.js';
 import { monitoringRef } from './siri.js';
+import { createReportRoutes } from './reports-routes.js';
 
 /**
  * One hour in milliseconds.
@@ -73,6 +77,8 @@ export function createHandler(deps) {
   const streamsByIp = new Map();
   /** @type {{open: number}} */
   const streams = { open: 0 };
+  /** @type {import('./reports-routes.js').ReportRoutes} */
+  const reportRoutes = createReportRoutes({ config, store: deps.store }, { send, sendText, readJson, clientIp });
 
   /**
    * Send a JSON answer with the common headers.
@@ -531,6 +537,7 @@ export function createHandler(deps) {
       const cache = reply.status === 200 ? { 'cache-control': `public, max-age=${Math.min(30, config.primCacheSeconds)}` } : {};
       return send(res, reply.status, reply.body, { ...headers, ...cache });
     }
+    if (await reportRoutes(req, res, path, method, headers, url, at)) return;
     req.resume();
     send(res, 404, { error: 'not_found' }, headers);
   }

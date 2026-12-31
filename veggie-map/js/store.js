@@ -7,10 +7,12 @@
  * @typedef {{id: string, name: string, kind: 'vegan' | 'vegetarian' | 'options' | 'pending', cat: string, cuisine: string,
  *   cuisineZh: string[], arr: number, street: string, postcode?: string, lon: number, lat: number, dep?: string,
  *   commune?: string, source: 'osm' | 'overture', level?: 'yes' | 'limited', osm?: OsmFacts, parsed?: Hours,
- *   hint?: 'vegan' | 'vegetarian', overture?: NewPlaceFacts}} Venue A venue of the open data: a place of
+ *   hint?: 'vegan' | 'vegetarian', overture?: NewPlaceFacts, owner?: import('./overrides.js').OwnerFacts}} Venue A
+ *   venue of the open data: a place of
  *   OpenStreetMap (source 'osm', built by cleanOsmVenue) with only the facts the file has, no invented fact at all.
  *   dep is the department ("75" Paris, "92", "93" or "94" the inner ring), commune the commune ("Paris" in 75); arr
- *   (1-20) is set in Paris only, 0 elsewhere.
+ *   (1-20) is set in Paris only, 0 elsewhere. owner is the correction of the place's owner a moderator approved
+ *   (js/overrides.js), already applied to the other fields; absent without one.
  *   A new place of Overture (source 'overture', built by newPlaceVenue) has kind 'pending' (to be confirmed), hint
  *   (Overture's vegan or vegetarian category, a hint only) and overture (its Overture facts) instead of osm; its dep,
  *   commune and arr come from the boundary files ('' and 0 when the point lies in none of them).
@@ -62,10 +64,17 @@ import { KIND, CAT, AVOID_OPTIONS, avoidLabel, itemWord, coveredByBase, inParis,
 import { loadWalkNet, streetMetres, walkRoute, WALK_SPEED } from './walk-route.js';
 import { parseHours, hoursAt, clockOf } from './osm-hours.js';
 import { useFreshness, cleanNewPlaces, FRESHNESS_FILE } from './trust.js';
+import { readOverrides, applyOverrides } from './overrides.js';
 import { currentLang, LANGS, t, listSep, weekdayName, formatDistance, distanceParts, formatDate as formatCalendar } from './i18n.js';
 
 /** @type {string} */
 const STORAGE_KEY = 'veggie-map:v1';
+/**
+ * Where js/reports.js keeps this device's own reports and its random device id, apart from the state; removed with
+ * the rest by clearSaved().
+ * @type {string}
+ */
+export const REPORTS_KEY = 'veggie-map:reports';
 /**
  * The look a visitor gets when none is saved on the device: 果冻跳跳 (css/themes/jelly.css, listed first in
  * LOOKS in js/shell.js).
@@ -326,6 +335,7 @@ export function clearSaved() {
   saving = false;
   try {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(REPORTS_KEY);
   } catch (error) {
     /* storage can be unavailable; then there is nothing to remove */
   }
@@ -770,7 +780,7 @@ export function cleanOsmVenue(value) {
  * app) and null is returned, so no request is made.
  * @returns {string | null} The address without a trailing slash ('' for the same origin), or null for no server.
  */
-function apiBase() {
+export function apiBase() {
   /** @type {Element | null} */
   const tag = typeof document !== 'undefined' && document.querySelector ? document.querySelector('meta[name="veggie-api"]') : null;
   /** @type {string} */
@@ -814,6 +824,11 @@ async function readVenueList() {
 async function loadOsm() {
   /** @type {Promise<Venue[]>} */
   const newPlaces = readNewPlaces();
+  /** @type {string | null} */
+  const base = apiBase();
+  /* the owners' corrections a moderator approved, only from a server, asked at the same time as the list */
+  /** @type {Promise<Map<string, import('./overrides.js').OwnerFacts>>} */
+  const corrections = base === null ? Promise.resolve(new Map()) : readOverrides(base);
   /** @type {[unknown, unknown]} */
   const [osmFile, countsFile] = await Promise.all([readVenueList(), getJson(MENU_COUNTS_FILE, null)]);
   /** @type {Record<string, unknown>} */
@@ -839,6 +854,7 @@ async function loadOsm() {
     ids.add(venue.id);
     data.venues.push(venue);
   }
+  applyOverrides(data.venues, await corrections);
   data.venueById = new Map(data.venues.map((venue) => [venue.id, venue]));
   for (const [id, count] of cleanMenuCounts(countsFile)) menuCounts.set(id, count);
   data.newPlaces = await newPlaces;

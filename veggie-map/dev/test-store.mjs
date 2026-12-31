@@ -576,7 +576,7 @@ const pasta = /** @type {import('../js/store.js').Venue} */ (store.venueOf('n697
 /** @type {string} */
 const pastaPage = String(page.realPageMarkup(pasta, false));
 check('信息核对于 shows exactly when OpenStreetMap has a check date', [daimantPage.includes('信息核对于'), pastaPage.includes(`信息核对于 ${pasta.osm && pasta.osm.checked}`)], [Boolean(daimant.osm && daimant.osm.checked), Boolean(pasta.osm && pasta.osm.checked)]);
-check('a real page names its facts, dates and credit', ['纯素店', '最后编辑于 2026-08-23', '© OpenStreetMap contributors', '给我们提意见', 'data-trust="feedback"', 'diet:vegan=only'].map((text) => daimantPage.includes(text)), [true, true, true, true, true, true]);
+check('a real page names its facts, dates and credit', ['纯素店', '最后编辑于 2026-08-23', '© OpenStreetMap contributors', '我是店主', 'data-trust="feedback"', 'diet:vegan=only'].map((text) => daimantPage.includes(text)), [true, true, true, true, true, true]);
 /** @type {(text: string) => string} */
 const visibleText = (text) => text.replace(/<[^>]*>/g, ' ');
 check('a real page names OpenStreetMap only in its credit, and links there only for the licence', [visibleText(daimantPage + pastaPage).replace(/© OpenStreetMap contributors/g, '').match(/OpenStreetMap|OSM/g), [...(daimantPage + pastaPage).matchAll(/href="(https:\/\/www\.openstreetmap\.org[^"]*)"/g)].map((match) => match[1]).filter((href) => href !== 'https://www.openstreetmap.org/copyright')], [null, []]);
@@ -672,9 +672,9 @@ store.set({ myChecks: { [daimant.id]: { open: 'yes', at: '2026-12-26T10:00:00Z' 
 check('trust: answers are a persisted key, handed over in a snapshot', store.snapshot().myChecks, { [daimant.id]: { open: 'yes', at: '2026-12-26T10:00:00Z' } });
 /** @type {string} */
 const checkedPage = String(page.realPageMarkup(daimant, true));
-check('trust: the page has the check, its prototype label, the two-person rule and the feedback button, and no owner claim', ['还开着吗？还是素的吗？', '原型：只存在这台设备上', '还要 1 人确认', '给我们提意见', 'data-trust="owner"', 'aria-pressed="true" data-trust="answer" data-q="open" data-a="yes"', 'data-part="trust-dates"'].map((word) => checkedPage.includes(word)), [true, true, true, true, false, true, true]);
+check('trust: the page has the check with its one-tap reports, says reports stay on this phone without a server, and has the small owner link', ['还开着吗？还是素的吗？', '只存在这台手机上', 'data-report="closed_today"', 'data-report="veg_yes"', 'data-report="veg_no"', 'data-report="more"', 'data-owner="open"', 'data-part="trust-dates"', 'data-trust="answer"'].map((word) => checkedPage.includes(word)), [true, true, true, true, true, true, true, true, false]);
 check('trust: the page never shows a count of other people', /\d+ 人确认过|\d+ 位用户|\d+ 人说/.test(checkedPage), false);
-check('trust: the 给我们提意见 button is in the check and in the reviews section', (checkedPage.match(/data-trust="feedback"/g) || []).length, 2);
+check('trust: the 给我们提意见 button is in the reviews section (and in the sheet behind 更多)', (checkedPage.match(/data-trust="feedback"/g) || []).length, 1);
 check('feedback: a note keeps known issues once in order, trims and cuts its texts', store.feedbackEntry({ venueId: 'n1', name: '  Daimant ', issues: ['other', 'hours', 'hours', 'prices', 3], note: ` ${'x'.repeat(600)} `, at: 't' }), { venueId: 'n1', name: 'Daimant', issues: ['hours', 'other'], note: 'x'.repeat(500), at: 't' });
 check('feedback: a note that says nothing is refused', [store.feedbackEntry({ venueId: 'n1', issues: [], note: '  ' }), store.feedbackEntry('hours'), store.feedbackEntry(null), store.addFeedback([], { venueId: 'n1', issues: ['prices'] })], [null, null, null, null]);
 check('feedback: a note about the app has no place, and a new place of Overture keeps its id', [store.feedbackEntry({ note: '看不懂' }), store.feedbackEntry({ venueId: 'ovt:aa814f2f', issues: ['closed'] }).venueId], [{ venueId: '', name: '', issues: [], note: '看不懂', at: '' }, 'ovt:aa814f2f']);

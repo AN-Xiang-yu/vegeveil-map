@@ -15,6 +15,8 @@ const MODULES = [
   './ui/list.js',
   './ui/venue.js',
   './ui/trust.js',
+  './ui/reports.js',
+  './ui/owner.js',
   './ui/profile.js',
   './ui/me.js',
   './ui/storefront.js',
