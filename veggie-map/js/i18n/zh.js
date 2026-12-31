@@ -575,7 +575,7 @@ export const STRINGS = {
   "nav.walk.transfer": "{head}，换乘到 {to}",
   "nav.walkOnly": "步行",
   "open.allDay": "24 小时营业",
-  "open.holidayMaybe": "今天是{name}，营业时间可能不同",
+  "open.holidayMaybe": "{name}可能不同",
   "open.never": "营业时间里没有开门的时段",
   "open.nextDay": "次日 {time}",
   "open.noHours": "营业时间没有记录",

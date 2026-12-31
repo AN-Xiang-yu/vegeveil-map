@@ -504,11 +504,11 @@ check('real hours: unknown hours do not pass 营业中', store.passesFilters(rea
 /* 1 January 2027, a Friday and a public holiday, at noon in Paris */
 store.setRealClock(new Date('2027-01-01T11:00:00Z'));
 check('holiday: the Paris clock gives the date', store.nowParis().date, { year: 2027, month: 1, day: 1 });
-check('holiday: weekday hours alone are not trusted on a public holiday', store.openState(realVenue({ hours: 'Mo-Su 11:00-23:00' })), { open: false, unknown: true, holiday: true, label: '今天是元旦，营业时间可能不同' });
+check('holiday: without a holiday rule the weekday hours are used, marked as possibly different', store.openState(realVenue({ hours: 'Mo-Su 11:00-23:00' })), { open: true, label: '营业至 23:00', note: '元旦可能不同', holiday: true });
 check('holiday: a PH rule is used and named', store.openState(realVenue({ hours: 'Mo-Fr 09:00-18:00; PH 11:30-23:00' })), { open: true, label: '营业至 23:00', note: '元旦' });
 check('holiday: PH off skips to the next opening', store.openState(realVenue({ hours: 'Mo-Fr 12:00-14:00; PH off' })), { open: false, label: '周一 12:00 开门', note: '元旦' });
 check('holiday: a date rule for today counts as a holiday rule', store.openState(realVenue({ hours: 'Mo-Su 12:00-23:00; Jan 01 off' })), { open: false, label: '明天 12:00 开门', note: '元旦' });
-check('holiday: 营业中 keeps venues with a holiday rule only', [store.passesFilters(realVenue({ hours: 'Mo-Su 11:00-23:00' }), '', { ...store.cleanFilters(null), openNow: true }), store.passesFilters(realVenue({ hours: 'Mo-Su,PH 11:00-23:00' }), '', { ...store.cleanFilters(null), openNow: true })], [false, true]);
+check('holiday: 营业中 keeps venues with and without a holiday rule', [store.passesFilters(realVenue({ hours: 'Mo-Su 11:00-23:00' }), '', { ...store.cleanFilters(null), openNow: true }), store.passesFilters(realVenue({ hours: 'Mo-Su,PH 11:00-23:00' }), '', { ...store.cleanFilters(null), openNow: true })], [true, true]);
 check('holiday: a venue without a holiday rule is not closed for today', store.closedForToday(realVenue({ hours: 'Sa 12:00-15:00' })), false);
 store.setRealClock(new Date('2026-12-24T20:30:00Z'));
 

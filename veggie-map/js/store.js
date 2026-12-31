@@ -36,7 +36,8 @@
  *   venue's diet tags meet a profile (dietFit()).
  * @typedef {{open: boolean, label: string, unknown?: boolean, note?: string, holiday?: boolean}} OpenState note: what
  *   makes today's hours unusual (the public holiday's name, or "特别安排" for a date rule), when they come from such a
- *   rule; holiday: today is a public holiday the venue's hours say nothing about (then unknown is true too).
+ *   rule; holiday: today is a public holiday the venue's hours say nothing about (the weekday's hours are used, with
+ *   the note that they may differ).
  * @typedef {{day: number, minutes: number, label: string, date: import('./holidays.js').CalendarDate}} ParisNow The
  *   time in Paris: weekday (0 = Monday), minutes after midnight, a label such as "周四 21:13" and the calendar date.
  * @typedef {{base: string, avoid: string[]}} Profile
@@ -1000,8 +1001,8 @@ function realHoursNow(venue) {
 
 /**
  * Tell whether a real venue is open now in Paris and say so in words. Hours that are missing or could not be read
- * never count as open; on a public holiday the hours say nothing about, the venue counts as unknown too (its weekday
- * hours may not hold), as it does for the open-now filter.
+ * never count as open. On a public holiday the hours say nothing about, the usual hours of that weekday are used (so
+ * the venue stays in the open-now filter, as the owner chose) with the note "元旦可能不同" (holiday: true).
  * @param {Venue} venue A real venue.
  * @returns {OpenState} For example {open: true, label: '营业至 22:30'}, {open: false, label: '明天 12:00 开门'} or
  *   {open: false, unknown: true, label: '营业时间只有文字说明'} (or '营业时间没有记录').
@@ -1012,11 +1013,13 @@ function realOpenState(venue) {
   /** @type {HoursState | null} */
   const at = read.at;
   if (!at) return { open: false, unknown: true, label: venue.osm && venue.osm.hoursRaw ? t('open.textOnly') : t('open.noHours') };
-  if (at.holiday && !at.special) return { open: false, unknown: true, holiday: true, label: t('open.holidayMaybe', { name: t(`holiday.${at.holiday}`) }) };
+  /** @type {boolean} */
+  const maybe = Boolean(at.holiday && !at.special);
   /** @type {string} */
-  const note = at.special ? dayNote({ spans: [], holiday: at.holiday, special: true }) : '';
-  /** @type {{note?: string}} */
-  const extra = note ? { note } : {};
+  const note = at.special ? dayNote({ spans: [], holiday: at.holiday, special: true })
+    : maybe ? t('open.holidayMaybe', { name: t(`holiday.${at.holiday}`) }) : '';
+  /** @type {{note?: string, holiday?: boolean}} */
+  const extra = note ? (maybe ? { note, holiday: true } : { note }) : {};
   if (at.open) return { open: true, label: at.until === null ? t('open.allDay') : t('open.until', { time: endClock(at.until) }), ...extra };
   if (!at.next) return { open: false, label: t('open.never'), ...extra };
   /** @type {string} */
