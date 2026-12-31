@@ -12,6 +12,8 @@
  * client accepts it, with a strong ETag (304 on If-None-Match) and a one-hour public cache; GET /api/venues/changes
  * sends the change log of the last 30 days.
  *
+ * Website facts: GET /api/site-facts sends the facts of the nightly website check of src/sitefacts-job.js (never
+ * fetches a website itself), gzip and ETag the same way.
  * Reports and owner corrections: src/reports-routes.js (POST /api/reports, GET /api/reports/summary,
  * POST /api/owner-updates, GET /api/overrides).
  */
@@ -25,7 +27,8 @@
  * @typedef {import('./limiter.js').Limiter} Limiter
  * @typedef {import('./poller.js').Poller} Poller
  * @typedef {{config: Config, store: Store, departures: DeparturesService, poller?: Poller,
- *   snapshot?: import('./snapshot.js').Snapshot, venues?: import('./venues-job.js').VenuesJob, now?: () => Date}} AppDeps
+ *   snapshot?: import('./snapshot.js').Snapshot, venues?: import('./venues-job.js').VenuesJob,
+ *   siteFacts?: import('./sitefacts-job.js').SiteFactsJob, now?: () => Date}} AppDeps
  * @typedef {{ok: true, value: unknown} | {ok: false, status: number, error: string}} BodyResult
  */
 
@@ -279,9 +282,21 @@ export function createHandler(deps) {
    * @returns {void}
    */
   function sendVenues(req, res, headers) {
-    /** @type {import('./venues-job.js').Served | null} */
-    const served = deps.venues ? deps.venues.served() : null;
-    if (!served) return send(res, 503, { error: 'no_venues' }, headers);
+    sendServed(req, res, headers, deps.venues ? deps.venues.served() : null, 'no_venues');
+  }
+
+  /**
+   * Answer a GET of a prepared file (the venue list, the website facts): gzip when accepted, strong ETag per
+   * encoding, 304 when the client already holds it, 503 when there is none.
+   * @param {Request} req The request.
+   * @param {Response} res The response.
+   * @param {Record<string, string>} headers The CORS headers.
+   * @param {{body: string, gzip: Buffer, etag: string, gzipEtag: string} | null} served The file ready to send.
+   * @param {string} missing The error word when there is none.
+   * @returns {void}
+   */
+  function sendServed(req, res, headers, served, missing) {
+    if (!served) return send(res, 503, { error: missing }, headers);
     /** @type {boolean} */
     const gzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
     /** @type {string} */
@@ -491,11 +506,15 @@ export function createHandler(deps) {
       const realtime = deps.poller ? deps.poller.stats(at.getTime()) : null;
       /** @type {unknown} */
       const quota = realtime ? { used: /** @type {{global: number, stop: number}} */ (realtime.callsToday).global + /** @type {{global: number, stop: number}} */ (realtime.callsToday).stop, limit: 0, day: /** @type {{day: string}} */ (realtime.callsToday).day } : deps.departures.quota(at);
-      return send(res, db ? 200 : 503, { ok: db, version: config.appVersion, db, prim: Boolean(config.primApiKey), mode: config.primMode, quota, realtime, streams: streams.open, venues: deps.venues ? deps.venues.stats() : null }, headers);
+      return send(res, db ? 200 : 503, { ok: db, version: config.appVersion, db, prim: Boolean(config.primApiKey), mode: config.primMode, quota, realtime, streams: streams.open, venues: deps.venues ? deps.venues.stats() : null, siteFacts: deps.siteFacts ? deps.siteFacts.stats() : null }, headers);
     }
     if (path === '/api/venues') {
       if (method !== 'GET') return send(res, 405, { error: 'method' }, headers);
       return sendVenues(req, res, headers);
+    }
+    if (path === '/api/site-facts') {
+      if (method !== 'GET') return send(res, 405, { error: 'method' }, headers);
+      return sendServed(req, res, headers, deps.siteFacts ? deps.siteFacts.served() : null, 'no_site_facts');
     }
     if (path === '/api/venues/changes') {
       if (method !== 'GET') return send(res, 405, { error: 'method' }, headers);

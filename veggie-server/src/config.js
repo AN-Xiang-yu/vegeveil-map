@@ -14,7 +14,8 @@
  *   streamsMax: number, streamsPerIp: number, streamMaxStops: number, streamHeartbeatSeconds: number,
  *   primEnabled: boolean, primKillFile: string, primMaxConcurrent: number, onScreenSeconds: number,
  *   staleKeepMinutes: number, venues: import('./venues-job.js').JobSettings, reportsPerHour: number,
- *   reportsPerDeviceHour: number, ownerUpdatesPerDay: number, overridesFile: string}} Config
+ *   reportsPerDeviceHour: number, ownerUpdatesPerDay: number, overridesFile: string,
+ *   siteFacts: import('./sitefacts-job.js').SiteFactsSettings}} Config
  * @typedef {'global' | 'hot' | 'hybrid' | 'ondemand'} Mode How the server gets real-time data from PRIM: global (one
  *   whole-network call per interval), hot (per-stop calls for the stops users asked for lately), hybrid (global, plus
  *   hot calls for stops the global answer lacks), ondemand (the old per-request proxy, for development only).
@@ -35,6 +36,22 @@ export const OVERPASS_URLS = ['https://overpass-api.de/api/interpreter', 'https:
  * @type {string}
  */
 export const BUNDLED_VENUES = fileURLToPath(new URL('../../veggie-map/data/osm-venues.json', import.meta.url));
+/**
+ * The bundled website facts of the app (veggie-map/data/site-facts.json), served until the first website check.
+ * @type {string}
+ */
+export const BUNDLED_SITE_FACTS = fileURLToPath(new URL('../../veggie-map/data/site-facts.json', import.meta.url));
+/**
+ * The reader of the website check (veggie-map/tools/freshness/site_facts.py, run with --extract).
+ * @type {string}
+ */
+export const SITE_FACTS_SCRIPT = fileURLToPath(new URL('../../veggie-map/tools/freshness/site_facts.py', import.meta.url));
+/**
+ * The contact address written in the User-Agent of the website check until SITEFACTS_CONTACT_URL is set: a
+ * placeholder, never a person's e-mail.
+ * @type {string}
+ */
+export const SITE_FACTS_CONTACT = 'https://example.invalid/veggie-map/crawler';
 /**
  * The polygons of the app that venues are placed in (arrondissements, departements, communes, outline).
  * @type {string}
@@ -175,6 +192,29 @@ export function loadConfig(env) {
       urls: (env.VENUES_OVERPASS_URLS || OVERPASS_URLS.join(',')).split(',').map((item) => item.trim()).filter(Boolean).slice(0, 2),
       timeoutMs: intBetween(env.VENUES_TIMEOUT_MS, 200000, 1000, 600000),
       maxShrinkPercent: intBetween(env.VENUES_MAX_SHRINK_PERCENT, 10, 0, 100),
+    },
+    siteFacts: {
+      enabled: env.SITEFACTS_ENABLED !== '0', /* kill switch: 0 stops every website request */
+      killFile: env.SITEFACTS_KILL_FILE || '', /* kill switch without a restart: no request while this file exists */
+      hour: intBetween(env.SITEFACTS_HOUR, 2, 0, 23), /* Paris time: the nightly window starts here */
+      windowHours: intBetween(env.SITEFACTS_WINDOW_HOURS, 4, 1, 12),
+      timeZone: 'Europe/Paris',
+      file: env.SITEFACTS_FILE || 'site-facts-latest.json',
+      stateFile: env.SITEFACTS_STATE_FILE || 'site-facts-state.json',
+      seedFile: env.SITEFACTS_SEED_FILE === undefined ? BUNDLED_SITE_FACTS : env.SITEFACTS_SEED_FILE,
+      python: env.SITEFACTS_PYTHON || 'python3',
+      script: env.SITEFACTS_SCRIPT || SITE_FACTS_SCRIPT,
+      hostGapMs: intBetween(env.SITEFACTS_HOST_GAP_MS, 5000, 1000, 600000),
+      concurrency: intBetween(env.SITEFACTS_CONCURRENCY, 4, 1, 32),
+      maxRequests: intBetween(env.SITEFACTS_MAX_REQUESTS, 3000, 0, 1000000), /* per night */
+      timeoutMs: intBetween(env.SITEFACTS_TIMEOUT_MS, 15000, 1000, 120000),
+      maxBytes: intBetween(env.SITEFACTS_MAX_BYTES, 2000000, 10000, 20000000),
+      maxPages: intBetween(env.SITEFACTS_MAX_PAGES, 4, 1, 10), /* the home page and at most 3 linked pages */
+      maxCrawlDelayMs: intBetween(env.SITEFACTS_MAX_CRAWL_DELAY_MS, 60000, 0, 3600000),
+      maxRetryAfterMs: intBetween(env.SITEFACTS_MAX_RETRY_AFTER_MS, 120000, 0, 3600000),
+      tries: intBetween(env.SITEFACTS_TRIES, 3, 1, 3),
+      failLimit: intBetween(env.SITEFACTS_FAIL_LIMIT, 4, 1, 100),
+      userAgent: `VeggieMapPrototype/0.1 (+${env.SITEFACTS_CONTACT_URL || SITE_FACTS_CONTACT})`,
     },
   };
 }

@@ -36,7 +36,9 @@ Vegan and vegetarian venues and the new places come first, then venues with opti
 """
 
 import argparse
+import base64
 import concurrent.futures
+import datetime
 import gzip
 import hashlib
 import html
@@ -60,6 +62,7 @@ import zlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import common  # noqa: E402
+import site_notices  # noqa: E402
 import websites  # noqa: E402
 
 type JsonValue = common.JsonValue
@@ -68,19 +71,28 @@ type Week = list[list[tuple[int, int]]]
 
 OUT_PATH: pathlib.Path = common.ROOT / "data" / "site-facts.json"
 CACHE_DIR: pathlib.Path = pathlib.Path(
-    os.environ.get("SITEFACTS_CACHE", "/tmp/claude-0/s/950301982500/scratchpad/sitefacts/cache")
+    os.environ.get("SITEFACTS_CACHE", "/tmp/claude-0/s/950301982500/scratchpad/sitefacts-cache")
 )
-REVIEW_PATH: pathlib.Path = CACHE_DIR.parent / "review.json"
+REVIEW_PATH: pathlib.Path = pathlib.Path(
+    os.environ.get("SITEFACTS_REVIEW", "/tmp/claude-0/s/950301982500/scratchpad/sitefacts/review-new.json")
+)
+# Venues set aside by hand after the review of 2026-12-27 (data/FRESHNESS.md): the domain now redirects to an
+# online-gambling page or points to an unrelated site. Their site is not fetched; parked domains found by an earlier
+# run (`parked` in data/site-facts.json) are skipped the same way.
+SET_ASIDE: frozenset[str] = frozenset({
+    "n10814083788", "n10971402245", "n11165833429", "n1440251000", "ovt:7262a01d-9579-4ed7-8852-00938629ef17",
+    "ovt:de86e3a3-cab2-44dc-be67-2a44908f1ac5",
+})
 
 USER_AGENT: str = "VeggieMapPrototype/0.1 (+contact on request)"
 ROBOTS_TOKEN: str = "VeggieMapPrototype"
 TIMEOUT_S: float = 15.0
 MAX_BYTES: int = 2_000_000
 MAX_REDIRECTS: int = 5
-GAP_S: float = 2.0
+GAP_S: float = 5.0
 MAX_CRAWL_DELAY_S: float = 30.0
-WORKERS: int = 6
-MAX_EXTRA_PAGES: int = 2
+WORKERS: int = 16
+MAX_EXTRA_PAGES: int = 3
 
 DAY_CODES: list[str] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
 SCHEMA_DAYS: dict[str, int] = {
@@ -97,7 +109,7 @@ SOCIAL: tuple[str, ...] = (
 AGGREGATOR: tuple[str, ...] = (
     "tripadvisor", "thefork", "lafourchette", "ubereats", "deliveroo", "google", "goo.gl", "g.page",
     "business.site", "happycow", "yelp", "just-eat", "justeat", "zenchef", "sevenrooms", "foursquare",
-    "pagesjaunes", "petitfute", "lefooding", "guide.michelin.com", "doordash", "wolt", "glovoapp",
+    "pagesjaunes", "petitfute", "lefooding", "guide.michelin.com", "doordash", "wolt", "glovoapp", "1table.fr",
 )
 
 # Explicit closure notices, matched on accent-folded, lower-cased visible text.
@@ -135,6 +147,7 @@ PARKED_HOSTS: tuple[str, ...] = (
 # Link words that point to the few pages worth one more request.
 INFO_WORDS: tuple[str, ...] = ("horaire", "hours", "contact", "infos", "info", "acces", "nous-trouver", "find-us", "opening")
 MENU_WORDS: tuple[str, ...] = ("carte", "menu")
+NEWS_WORDS: tuple[str, ...] = ("actualite", "actus", "news", "infos-pratiques", "fermeture", "vacances", "conges")
 SKIP_EXT: tuple[str, ...] = (
     ".pdf", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".zip", ".doc", ".docx", ".mp4", ".mp3", ".xml", ".css", ".js",
 )
@@ -584,6 +597,10 @@ class FactParser(html.parser.HTMLParser):
     """Collect, from one HTML page, what the facts are read from: JSON-LD, microdata, meta tags, links, visible text."""
 
     HIDDEN: tuple[str, ...] = ("script", "style", "noscript", "template", "svg")
+    BLOCK: tuple[str, ...] = (
+        "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "td", "th", "table", "section",
+        "article", "header", "footer", "aside", "nav", "dd", "dt", "dl", "blockquote", "address", "main", "form", "hr",
+    )
     VOID: tuple[str, ...] = ("meta", "link", "br", "img", "input", "hr", "source", "area", "base", "col", "embed", "wbr")
 
     def __init__(self) -> None:
@@ -624,6 +641,8 @@ class FactParser(html.parser.HTMLParser):
             None.
         """
         found: dict[str, str] = {name.lower(): (value or "") for name, value in attrs}
+        if tag in self.BLOCK and not self.hidden:
+            self.text.append("\n")
         if tag == "script" and "ld+json" in found.get("type", "").lower():
             self.in_jsonld = True
             self.jsonld_parts = []
@@ -687,6 +706,8 @@ class FactParser(html.parser.HTMLParser):
         Returns:
             None.
         """
+        if tag in self.BLOCK and not self.hidden:
+            self.text.append("\n")
         if tag == "script" and self.in_jsonld:
             self.in_jsonld = False
             self.jsonld.append("".join(self.jsonld_parts))
@@ -1155,7 +1176,7 @@ def week_from_spec(specs: JsonValue) -> Week | None:
 
     Args:
         specs: One entry or a list of entries ({dayOfWeek, opens, closes}); one-day special entries
-            (validFrom equal to validThrough) are left out.
+            (validFrom equal to validThrough) and special periods (site_notices.is_special) are left out.
 
     Returns:
         The week, or None when no entry could be read.
@@ -1167,7 +1188,7 @@ def week_from_spec(specs: JsonValue) -> Week | None:
     for item in items:
         if not isinstance(item, dict):
             continue
-        if item.get("validFrom") and item.get("validFrom") == item.get("validThrough"):
+        if item.get("validFrom") and item.get("validFrom") == item.get("validThrough") or site_notices.is_special(item):
             continue
         day_values: list[str] = texts(item.get("dayOfWeek"))
         days: list[int] = []
@@ -1589,7 +1610,15 @@ def page_facts(page: Page) -> JsonObject:
         value: JsonValue
         for value in load_jsonld(raw):
             objects.extend(business_objects(value))
-    candidates: list[JsonObject] = [business_facts(obj, base) for obj in objects]
+    ref: datetime.date = fetch_day(page.date)
+    candidates: list[JsonObject] = []
+    obj: JsonObject
+    for obj in objects:
+        business: JsonObject = business_facts(obj, base)
+        specials: list[site_notices.Notice] = site_notices.special_from_spec(obj.get("openingHoursSpecification"), ref, page.final)
+        if specials:
+            business["specials"] = specials  # type: ignore[assignment]
+        candidates.append(business)
     if any(BUSINESS_TYPE.search(t.rsplit("/", 1)[-1]) for t in parsed.micro_types):
         candidates.append(micro_facts(parsed.micro))
     candidates = [c for c in candidates if c]
@@ -1638,6 +1667,87 @@ def page_facts(page: Page) -> JsonObject:
         facts["parked"] = "parking service"
     if len(visible) < 200:
         facts["thin"] = True
+    lines: list[str] = [" ".join(line.split()) for line in " ".join(parsed.text).split("\n")]
+    lines = [line for line in lines if line]
+    notices: list[site_notices.Notice] = site_notices.find_notices(lines, ref, page.final)
+    if notices:
+        facts["notices"] = notices  # type: ignore[assignment]
+    week: Week | None
+    seen: bool
+    week, seen = site_notices.text_hours(lines)
+    if week is not None:
+        facts["textWeek"] = [[list(span) for span in day] for day in week]  # type: ignore[misc]
+    elif seen:
+        facts["textHoursSeen"] = True
+    text_tels: list[str] = [t for t in site_notices.text_phones(lines) if phone_digits(t)]
+    if text_tels:
+        facts["textTels"] = text_tels  # type: ignore[assignment]
+    moved: str = site_notices.moved_phrase(folded)
+    if moved:
+        facts["moved"] = moved
+    menu_found: str = page_menu_link(page.final, links)
+    if menu_found:
+        facts["menuLink"] = menu_found
+    facts["url"] = page.final
+    facts["d"] = page.date
+    return facts
+
+
+def fetch_day(date: str) -> datetime.date:
+    """Read the fetch date of a page.
+
+    Args:
+        date: YYYY-MM-DD.
+
+    Returns:
+        The date; today when the text is not a date.
+    """
+    try:
+        return datetime.date.fromisoformat(date[:10])
+    except ValueError:
+        return datetime.date.fromisoformat(common.today())
+
+
+def page_menu_link(page_url: str, links: list[list[str]]) -> str:
+    """Find the first link of a page that looks like a menu.
+
+    Args:
+        page_url: The page's final URL (a link back to it, or to the site's root, is not a menu).
+        links: [absolute URL, anchor text] pairs of the page.
+
+    Returns:
+        The URL (at most 300 characters), or "".
+    """
+    parts: urllib.parse.SplitResult = urllib.parse.urlsplit(page_url)
+    root: str = f"{parts.scheme}://{parts.netloc}"
+    pair: list[str]
+    for pair in links:
+        path: str = common.fold(urllib.parse.unquote(urllib.parse.urlsplit(pair[0]).path))
+        anchor: str = common.fold(pair[1])
+        if re.search(r"\b(?:la )?carte\b|\bmenus?\b", f"{path.replace('/', ' ').replace('-', ' ')} {anchor}"):
+            if pair[0].rstrip("/") not in (page_url.rstrip("/"), root) and classify(pair[0]) == "site":
+                return pair[0][:300]
+    return ""
+
+
+def page_summary(page: Page, home: bool) -> JsonObject:
+    """Read one page and keep only what the merge needs: facts, never links or page text.
+
+    The server job (veggie-server/src/sitefacts-job.js) keeps these summaries between runs, so a page that has not
+    changed is not read again; the merge (merge_pages) works on summaries only.
+
+    Args:
+        page: A page with status 200 and HTML.
+        home: True for the home page: the pages worth one more request are added under "extra".
+
+    Returns:
+        The facts of page_facts() without "links" and "closedAt", plus "extra" (URLs) for the home page.
+    """
+    facts: JsonObject = page_facts(page)
+    if home:
+        facts["extra"] = pick_extra_pages(page.final, facts.get("links", []))  # type: ignore[assignment, arg-type]
+    facts.pop("links", None)
+    facts.pop("closedAt", None)
     return facts
 
 
@@ -1655,7 +1765,7 @@ def same_site(a: str, b: str) -> bool:
 
 
 def pick_extra_pages(home: str, links: list[list[str]]) -> list[str]:
-    """Choose at most MAX_EXTRA_PAGES same-site pages worth reading: one about hours / contact / info, one menu.
+    """Choose at most MAX_EXTRA_PAGES same-site pages worth reading: one about hours / contact / info, one menu, one news.
 
     Args:
         home: The home page's final URL.
@@ -1667,6 +1777,7 @@ def pick_extra_pages(home: str, links: list[list[str]]) -> list[str]:
     home_clean: str = home.split("#", 1)[0].rstrip("/")
     info: list[str] = []
     menu: list[str] = []
+    news: list[str] = []
     seen: set[str] = set()
     pair: list[str]
     for pair in links:
@@ -1683,8 +1794,10 @@ def pick_extra_pages(home: str, links: list[list[str]]) -> list[str]:
             info.append(url)
         elif any(word in words for word in MENU_WORDS):
             menu.append(url)
-    chosen: list[str] = info[:1] + menu[:1]
-    rest: list[str] = info[1:] + menu[1:]
+        elif any(word in words for word in NEWS_WORDS):
+            news.append(url)
+    chosen: list[str] = info[:1] + menu[:1] + news[:1]
+    rest: list[str] = info[1:] + menu[1:] + news[1:]
     return (chosen + rest)[:MAX_EXTRA_PAGES]
 
 
@@ -1692,8 +1805,8 @@ def menu_link(home: str, facts_list: list[JsonObject]) -> str:
     """Find the menu address: the structured menu URL, else the first link that looks like a menu.
 
     Args:
-        home: The home page's final URL.
-        facts_list: The facts of each page read, home first.
+        home: The home page's final URL (a page's own link back to it is not a menu).
+        facts_list: The facts of each page read, home first (page_facts() or page_summary()).
 
     Returns:
         The URL, or "".
@@ -1705,18 +1818,109 @@ def menu_link(home: str, facts_list: list[JsonObject]) -> str:
             if candidate.get("menu"):
                 return str(candidate["menu"])
     for facts in facts_list:
-        pair: list[str]
-        for pair in facts.get("links", []):  # type: ignore[union-attr]
-            path: str = common.fold(urllib.parse.unquote(urllib.parse.urlsplit(pair[0]).path))
-            anchor: str = common.fold(pair[1])
-            if re.search(r"\b(?:la )?carte\b|\bmenus?\b", f"{path.replace('/', ' ').replace('-', ' ')} {anchor}"):
-                if pair[0].rstrip("/") != home.rstrip("/") and classify(pair[0]) == "site":
-                    return pair[0][:300]
+        found: str = str(facts.get("menuLink") or "")
+        if found and found.rstrip("/") != home.rstrip("/"):
+            return found
     return ""
 
 
+def in_scope(url: str, home: str) -> bool:
+    """Tell whether a linked page belongs to the venue's own part of the site, for its dated notices and written hours.
+
+    A venue whose website is a page deep in a larger site (a shopping centre's shop page, a sports centre's
+    restaurant page, a chain's branch page) gets notices and written hours only from pages under that page: the
+    centre's own holiday notice or hours are not the shop's.
+
+    Args:
+        url: The linked page.
+        home: The venue's website (the page we were given).
+
+    Returns:
+        True when home is at most one folder deep (a site's root, /fr/, /accueil, /index.html), or url lies under
+        home.
+    """
+    home_path: str = urllib.parse.urlsplit(home).path
+    parts: list[str] = [p for p in home_path.split("/") if p]
+    if len(parts) <= 1:
+        return True
+    return urllib.parse.urlsplit(url).path.startswith(home_path.rstrip("/") + "/")
+
+
+def merge_pages(facts_list: list[JsonObject], home: str) -> tuple[JsonObject, JsonObject]:
+    """Merge the facts of the pages read on one site.
+
+    Args:
+        facts_list: page_facts() or page_summary() of each page, home first.
+        home: The home page's final URL.
+
+    Returns:
+        (merged facts, scratch review details). The merged facts hold ogTitle, title, closed (+ closedUrl),
+        moved (+ movedUrl), parked, structured, candidates (each with "src", the page it came from), tels and
+        telUrls (numbers of tel: links, then numbers written next to a phone label), words, thin, menu,
+        notices, textWeek (+ textUrl, or textAmbiguous when two pages disagree), textHoursSeen.
+    """
+    merged: JsonObject = {}
+    review: JsonObject = {}
+    candidates: list[JsonObject] = []
+    tels: list[str] = []
+    tel_urls: list[str] = []
+    words: list[str] = []
+    notices: list[site_notices.Notice] = []
+    weeks: list[tuple[JsonValue, str]] = []
+    facts: JsonObject
+    for facts in facts_list:
+        page_url: str = str(facts.get("url") or home)
+        key: str
+        for key in ("ogTitle", "title", "closed", "parked", "moved"):
+            if key in facts and key not in merged:
+                merged[key] = facts[key]
+                if key in ("closed", "moved"):
+                    merged[f"{key}Url"] = page_url
+                if key == "closed" and facts.get("closedAt"):
+                    review["closedAt"] = facts.get("closedAt")
+        if facts.get("structured"):
+            merged["structured"] = True
+        candidate: JsonObject
+        for candidate in facts.get("candidates", []):  # type: ignore[union-attr]
+            if all({k: v for k, v in other.items() if k != "src"} != candidate for other in candidates):
+                candidates.append({**candidate, "src": page_url})
+        phone: str
+        for phone in [*facts.get("tels", []), *facts.get("textTels", [])]:  # type: ignore[misc]
+            if phone_digits(phone) not in {phone_digits(p) for p in tels}:
+                tels.append(phone)
+                tel_urls.append(page_url)
+        word: str
+        for word in facts.get("words", []):  # type: ignore[union-attr]
+            if word not in words:
+                words.append(word)
+        if facts is facts_list[0] or in_scope(page_url, home):
+            notices.extend(facts.get("notices", []))  # type: ignore[arg-type]
+            if facts.get("textWeek"):
+                weeks.append((facts["textWeek"], page_url))
+            if facts.get("textHoursSeen"):
+                merged["textHoursSeen"] = True
+    if facts_list and facts_list[0].get("thin"):
+        merged["thin"] = True
+    merged["candidates"] = candidates  # type: ignore[assignment]
+    merged["tels"] = tels  # type: ignore[assignment]
+    merged["telUrls"] = tel_urls  # type: ignore[assignment]
+    merged["words"] = [w for w in websites.KEYWORDS if w in words]  # type: ignore[assignment]
+    if notices:
+        merged["notices"] = site_notices.tidy_notices(notices)  # type: ignore[assignment]
+    if weeks:
+        if all(week == weeks[0][0] for week, _ in weeks):
+            merged["textWeek"] = weeks[0][0]
+            merged["textUrl"] = weeks[0][1]
+        else:
+            merged["textAmbiguous"] = True
+    menu: str = menu_link(home, facts_list)
+    if menu:
+        merged["menu"] = menu
+    return (merged, review)
+
+
 def site_facts(fetcher: Fetcher, url: str) -> tuple[JsonObject, JsonObject]:
-    """Fetch and read one website address: robots.txt, the home page, at most two more pages.
+    """Fetch and read one website address: robots.txt, the home page, at most MAX_EXTRA_PAGES more pages.
 
     Args:
         fetcher: The polite fetcher.
@@ -1753,43 +1957,11 @@ def site_facts(fetcher: Fetcher, url: str) -> tuple[JsonObject, JsonObject]:
         if not fetcher.allowed(extra):
             continue
         page: Page = fetcher.get(extra)
-        if page.is_html():
+        if page.is_html() and same_site(page.final, home.final):
             facts_list.append(page_facts(page))
     result["pages"] = len(facts_list)
-    merged: JsonObject = {}
-    candidates: list[JsonObject] = []
-    tels: list[str] = []
-    words: list[str] = []
-    facts: JsonObject
-    for facts in facts_list:
-        key: str
-        for key in ("ogTitle", "title", "closed", "parked"):
-            if key in facts and key not in merged:
-                merged[key] = facts[key]
-                if key == "closed":
-                    review["closedAt"] = facts.get("closedAt")
-        if facts.get("structured"):
-            merged["structured"] = True
-        candidate: JsonObject
-        for candidate in facts.get("candidates", []):  # type: ignore[union-attr]
-            if candidate not in candidates:
-                candidates.append(candidate)
-        phone: str
-        for phone in facts.get("tels", []):  # type: ignore[union-attr]
-            if phone_digits(phone) not in {phone_digits(p) for p in tels}:
-                tels.append(phone)
-        word: str
-        for word in facts.get("words", []):  # type: ignore[union-attr]
-            if word not in words:
-                words.append(word)
-    if facts_list[0].get("thin"):
-        merged["thin"] = True
-    merged["candidates"] = candidates  # type: ignore[assignment]
-    merged["tels"] = tels  # type: ignore[assignment]
-    merged["words"] = [w for w in websites.KEYWORDS if w in words]  # type: ignore[assignment]
-    menu: str = menu_link(home.final, facts_list)
-    if menu:
-        merged["menu"] = menu
+    merged: JsonObject
+    merged, review = merge_pages(facts_list, home.final)
     if "parked" in merged and "parked" not in result:
         result["parked"] = merged["parked"]
     result["facts"] = merged
@@ -1813,14 +1985,8 @@ def load_targets() -> list[JsonObject]:
     targets: list[JsonObject] = []
     venue: JsonObject
     for venue in common.osm_venues():
-        if not venue.get("website"):
-            continue
-        targets.append({
-            "id": str(venue["id"]), "name": str(venue.get("name") or ""), "url": str(venue["website"]).strip(),
-            "prio": 1 if venue.get("kind") == "options" else 0, "street": str(venue.get("addr") or ""),
-            "postcode": common.postcode_of(venue) or "", "phone": str(venue.get("phone") or ""),
-            "hours": str(venue.get("hours") or ""), "source": "osm",
-        })
+        if venue.get("website"):
+            targets.append(target_of(venue))
     fresh: JsonObject = common.read_json(common.OUT_PATH)  # type: ignore[assignment]
     place: JsonObject
     for place in fresh.get("newPlaces", []):  # type: ignore[union-attr]
@@ -1829,17 +1995,37 @@ def load_targets() -> list[JsonObject]:
         targets.append({
             "id": str(place["id"]), "name": str(place.get("name") or ""), "url": str(place["website"]).strip(),
             "prio": 0, "street": str(place.get("addr") or ""), "postcode": str(place.get("postcode") or ""),
-            "phone": "", "hours": "", "source": "overture",
+            "phone": "", "hours": "", "source": "overture", "osmDate": "",
         })
     targets.sort(key=lambda t: (int(t["prio"]), str(t["id"])))  # type: ignore[arg-type]
     return targets
+
+
+def target_of(venue: JsonObject) -> JsonObject:
+    """Make the comparison record of one OSM venue (as data/osm-venues.json and GET /api/venues write it).
+
+    Args:
+        venue: The venue record.
+
+    Returns:
+        {id, name, url, prio, street, postcode, phone, hours, source, commune, osmDate}; osmDate is the later of the
+        check_date and the last edit, "" when neither is known.
+    """
+    dates: list[str] = [str(venue.get(key) or "")[:10] for key in ("checked", "edited")]
+    return {
+        "id": str(venue["id"]), "name": str(venue.get("name") or ""), "url": str(venue.get("website") or "").strip(),
+        "prio": 1 if venue.get("kind") == "options" else 0, "street": str(venue.get("addr") or ""),
+        "postcode": common.postcode_of(venue) or "", "phone": str(venue.get("phone") or ""),
+        "hours": str(venue.get("hours") or ""), "source": "osm", "commune": str(venue.get("commune") or ""),
+        "osmDate": max((d for d in dates if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d)), default=""),
+    }
 
 
 def venue_entry(target: JsonObject, site: JsonObject | None, kind: str) -> JsonObject:
     """Build a venue's entry of data/site-facts.json, comparing the website's facts with ours.
 
     Args:
-        target: The venue record from load_targets().
+        target: The venue record from load_targets() / target_of().
         site: The site result from site_facts(), or None for a URL that was not fetched.
         kind: "site", "social", "aggregator" or "invalid".
 
@@ -1856,6 +2042,8 @@ def venue_entry(target: JsonObject, site: JsonObject | None, kind: str) -> JsonO
         if key in site:
             entry[key] = site[key]
     entry["kind"] = kind
+    if site.get("http") in (404, 410):
+        entry["review"] = "gone"
     facts: JsonObject = site.get("facts") or {}  # type: ignore[assignment]
     if not facts:
         for key in ("parked", "lastModified"):
@@ -1874,9 +2062,28 @@ def venue_entry(target: JsonObject, site: JsonObject | None, kind: str) -> JsonO
         entry["ldMulti"] = True
     site_names: list[str] = [str(v) for v in (chosen.get("name"), facts.get("ogTitle"), facts.get("title")) if v]
     entry["nameAgree"] = name_agree(str(target["name"]), site_names, str(site.get("final") or target["url"]))
+    street: str = str(chosen.get("street") or "")
+    postcode: str = str(chosen.get("postcode") or "")
+    address_ok: bool | str = address_agree(str(target["street"]), str(target["postcode"]), street, postcode) if street or postcode else UNKNOWN
+    # Text facts (hours written in the page, dated notices) are only taken from a site that is this venue's: its name
+    # is on the site, it is not a chain's list of shops, a page about another address or a parked domain.
+    own_site: bool = not ambiguous and address_ok is not False and entry["nameAgree"] is True and not site.get("parked")
+    site_week: Week | None = None
     if chosen.get("hoursWeek"):
-        site_week: Week = canonical_week([[(int(s[0]), int(s[1])) for s in day] for day in chosen["hoursWeek"]])  # type: ignore[union-attr, index]
+        site_week = canonical_week([[(int(s[0]), int(s[1])) for s in day] for day in chosen["hoursWeek"]])  # type: ignore[union-attr, index]
         entry["hours"] = format_week(site_week)
+        entry["hoursFrom"] = "ld"
+        entry["hoursUrl"] = chosen.get("src") or site.get("final") or target["url"]
+    elif facts.get("textWeek") and own_site and "hoursRaw" not in chosen:
+        site_week = canonical_week([[(int(s[0]), int(s[1])) for s in day] for day in facts["textWeek"]])  # type: ignore[union-attr, index]
+        entry["hours"] = format_week(site_week)
+        entry["hoursFrom"] = "text"
+        entry["hoursUrl"] = facts.get("textUrl") or site.get("final") or target["url"]
+    elif "hoursRaw" in chosen:
+        entry["hoursRaw"] = chosen["hoursRaw"]
+    elif own_site and (facts.get("textHoursSeen") or facts.get("textAmbiguous")):
+        entry["hoursText"] = "unreadable"
+    if site_week is not None:
         ours: Week | None = parse_hours(str(target["hours"])) if target["hours"] else None
         if ours is None:
             entry["hoursAgree"] = UNKNOWN
@@ -1887,15 +2094,22 @@ def venue_entry(target: JsonObject, site: JsonObject | None, kind: str) -> JsonO
                 entry["hoursDiff"] = diff  # type: ignore[assignment]
                 if weeks_close(ours, site_week):
                     entry["hoursClose"] = True
-    elif "hoursRaw" in chosen:
-        entry["hoursRaw"] = chosen["hoursRaw"]
     phones: list[str] = []
+    phone_urls: list[str] = []
+    tel_urls: list[str] = [str(u) for u in facts.get("telUrls", [])]  # type: ignore[union-attr]
+    sources: list[tuple[str, str]] = [(str(p), str(chosen.get("src") or "")) for p in chosen.get("phones", [])]  # type: ignore[union-attr]
+    index: int
     phone: str
-    for phone in [str(p) for p in chosen.get("phones", [])] + [str(p) for p in facts.get("tels", [])]:  # type: ignore[union-attr]
+    for index, phone in enumerate(facts.get("tels", [])):  # type: ignore[arg-type]
+        sources.append((str(phone), tel_urls[index] if index < len(tel_urls) else ""))
+    source: str
+    for phone, source in sources:
         if phone_digits(phone) and phone_digits(phone) not in {phone_digits(p) for p in phones}:
             phones.append(phone)
+            phone_urls.append(source or str(site.get("final") or target["url"]))
     if phones:
         entry["phone"] = phone_display(phones[0])
+        entry["phoneUrl"] = phone_urls[0]
         ours_phones: set[str] = {phone_digits(p) for p in str(target["phone"]).split(";") if phone_digits(p)}
         site_phones: set[str] = {phone_digits(p) for p in phones}
         if not ours_phones:
@@ -1904,12 +2118,12 @@ def venue_entry(target: JsonObject, site: JsonObject | None, kind: str) -> JsonO
             agree: bool = bool(ours_phones & site_phones)
             entry["phoneAgree"] = agree if agree or len(site_phones) <= 3 else UNKNOWN
             if agree:
-                entry["phone"] = phone_display(next(p for p in phones if phone_digits(p) in ours_phones))
-    street: str = str(chosen.get("street") or "")
-    postcode: str = str(chosen.get("postcode") or "")
+                position: int = next(i for i, p in enumerate(phones) if phone_digits(p) in ours_phones)
+                entry["phone"] = phone_display(phones[position])
+                entry["phoneUrl"] = phone_urls[position]
     if street or postcode:
         entry["address"] = clean(", ".join(part for part in (street, " ".join(p for p in (postcode, str(chosen.get("city") or "")) if p)) if part), 160)
-        entry["addressAgree"] = address_agree(str(target["street"]), str(target["postcode"]), street, postcode)
+        entry["addressAgree"] = address_ok
     if entry.get("addressAgree") is False:
         # The structured data describe another address (often a chain's head office or another branch):
         # its hours and phone are not compared with ours.
@@ -1919,6 +2133,15 @@ def venue_entry(target: JsonObject, site: JsonObject | None, kind: str) -> JsonO
             entry.pop("hoursClose", None)
         if entry.get("phoneAgree") is False:
             entry["phoneAgree"] = UNKNOWN
+    prefer: JsonObject = {}
+    field: str
+    for field in ("hours", "phone"):
+        if entry.get(f"{field}Agree") is False:
+            # Two different values: the newer source is preferred (the site's fetch day against the OSM check or
+            # edit day); the app never shows both.
+            prefer[field] = "site" if str(entry.get("d") or "") > str(target.get("osmDate") or "") else "osm"
+    if prefer:
+        entry["prefer"] = prefer
     if chosen.get("cuisine"):
         entry["cuisine"] = chosen["cuisine"]
     if chosen.get("price"):
@@ -1926,8 +2149,24 @@ def venue_entry(target: JsonObject, site: JsonObject | None, kind: str) -> JsonO
     if facts.get("menu"):
         entry["menu"] = facts["menu"]
     entry["veg"] = {"words": facts.get("words", [])}
+    notices: list[site_notices.Notice] = []
+    if own_site:
+        ours: str = common.fold(" ".join((str(target["name"]), str(target["street"]), str(target.get("commune") or ""))))
+        raw_notices: list[site_notices.Notice] = [*chosen.get("specials", []), *facts.get("notices", [])]  # type: ignore[misc]
+        # A notice about a named branch ("aligre : 31 décembre") is kept only when that name is ours.
+        notice: site_notices.Notice
+        for notice in raw_notices:
+            place: str = str(notice.get("place") or "")
+            if place and not all(re.search(rf"\b{re.escape(word)}\b", ours) for word in place.split()):
+                continue
+            notices.append({k: v for k, v in notice.items() if k != "place"})
+        notices = site_notices.tidy_notices(notices)
+    if notices:
+        entry["notices"] = notices  # type: ignore[assignment]
     if facts.get("closed"):
-        entry["closed"] = {"phrase": facts["closed"]}
+        entry["closed"] = {"phrase": facts["closed"], "url": facts.get("closedUrl") or site.get("final") or target["url"]}
+    if facts.get("moved"):
+        entry["moved"] = {"phrase": facts["moved"], "url": facts.get("movedUrl") or site.get("final") or target["url"]}
     if site.get("parked"):
         entry["parked"] = site["parked"]
     if site.get("lastModified"):
@@ -1937,6 +2176,19 @@ def venue_entry(target: JsonObject, site: JsonObject | None, kind: str) -> JsonO
     if site.get("pages"):
         entry["pages"] = site["pages"]
     return entry
+
+
+def zip_targets(entries: dict[str, JsonObject], targets: list[JsonObject]) -> list[tuple[JsonObject, JsonObject]]:
+    """Pair each written entry with its venue record.
+
+    Args:
+        entries: The venue entries written, by id.
+        targets: Every venue with a website.
+
+    Returns:
+        (entry, target) pairs for the targets that have an entry.
+    """
+    return [(entries[str(t["id"])], t) for t in targets if str(t["id"]) in entries]
 
 
 def count(entries: dict[str, JsonObject], targets: list[JsonObject], remaining: int, minutes: float, requests: int) -> JsonObject:
@@ -1998,16 +2250,86 @@ def count(entries: dict[str, JsonObject], targets: list[JsonObject], remaining: 
         "parked": sum(1 for e in values if "parked" in e),
         "vegWords": sum(1 for e in fetched if e["veg"]["words"]),  # type: ignore[index]
         "thin": sum(1 for e in fetched if e.get("thin")),
+        "hoursFromLd": sum(1 for e in fetched if e.get("hoursFrom") == "ld"),
+        "hoursFromText": sum(1 for e in fetched if e.get("hoursFrom") == "text"),
+        "hoursTextUnreadable": sum(1 for e in fetched if e.get("hoursText") == "unreadable"),
+        "phoneDifferent": sum(1 for e in fetched if e.get("phoneAgree") is False),
+        "phoneOnlySite": sum(1 for e, t in zip_targets(entries, targets) if "phone" in e and not t.get("phone")),
+        "hoursOnlySite": sum(1 for e, t in zip_targets(entries, targets) if "hours" in e and not t.get("hours")),
+        "noticeVenues": sum(1 for e in fetched if e.get("notices")),
+        "notices": sum(len(e.get("notices", [])) for e in fetched),  # type: ignore[arg-type]
+        "noticesCurrent": sum(1 for e in fetched for n in e.get("notices", []) if str(n.get("from") or "") <= common.today() <= str(n["to"])),  # type: ignore[union-attr, index]
+        "noticesFuture": sum(1 for e in fetched for n in e.get("notices", []) if str(n.get("from") or "9") > common.today()),  # type: ignore[union-attr]
+        "movedPhrase": sum(1 for e in fetched if "moved" in e),
+        "gone": sum(1 for e in values if e.get("review") == "gone"),
+        "setAside": sum(1 for e in values if e.get("kind") == "set-aside"),
         "requests": requests,
         "minutes": round(minutes, 1),
     }
+
+
+def serve_extract() -> None:
+    """Answer the server job's requests, one JSON object per line on stdin, one answer per line on stdout.
+
+    Requests:
+        {"op": "page", "url", "final", "status", "ctype", "date", "body": base64, "home": bool}
+            -> {"summary": page_summary()} (facts only, never page text), or {"summary": null} when not HTML.
+        {"op": "venue", "venue": <a venue of GET /api/venues>, "kind": "site", "site": {url, final?, d, http, err?,
+            robots, lastModified?, parked?, pages: [summaries, home first]}} -> {"entry": venue_entry()}.
+        {"op": "venue", "venue": ..., "kind": "social", "site": null} -> {"entry": the entry of a URL not fetched}.
+        {"op": "classify", "url"} -> {"kind": "site" | "social" | "aggregator" | "invalid"}.
+        Anything else -> {"error": "..."}.
+
+    Args:
+        None.
+
+    Returns:
+        None (stops at the end of stdin).
+    """
+    line: str
+    for line in sys.stdin:
+        answer: JsonObject
+        try:
+            request: JsonObject = json.loads(line)
+            op: str = str(request.get("op") or "")
+            if op == "page":
+                page: Page = Page(
+                    str(request["url"]), int(request.get("status") or 200), str(request.get("final") or request["url"]),  # type: ignore[arg-type]
+                    str(request.get("ctype") or ""), "", base64.b64decode(str(request.get("body") or "")), "", str(request.get("date") or common.today()),
+                )
+                answer = {"summary": page_summary(page, bool(request.get("home"))) if page.is_html() else None}
+            elif op == "classify":
+                answer = {"kind": classify(str(request.get("url") or ""))}
+            elif op == "venue" and request.get("site") is None:
+                answer = {"entry": venue_entry(target_of(request["venue"]), None, str(request.get("kind") or "site"))}  # type: ignore[arg-type]
+            elif op == "venue":
+                site: JsonObject = dict(request["site"])  # type: ignore[arg-type]
+                pages: list[JsonObject] = [p for p in site.pop("pages", []) if isinstance(p, dict)]  # type: ignore[union-attr]
+                home_url: str = str(site.get("final") or site["url"])
+                if pages:
+                    merged: JsonObject
+                    merged, _ = merge_pages(pages, home_url)
+                    site["facts"] = merged
+                    site["pages"] = len(pages)
+                    if "parked" in merged and "parked" not in site:
+                        site["parked"] = merged["parked"]
+                if host_in(host_key(home_url), PARKED_HOSTS):
+                    site["parked"] = "marketplace"
+                target: JsonObject = target_of(request["venue"])  # type: ignore[arg-type]
+                answer = {"entry": venue_entry(target, site, str(request.get("kind") or classify(str(target["url"]))))}
+            else:
+                answer = {"error": f"unknown op {op!r}"}
+        except (KeyError, ValueError, TypeError) as error:
+            answer = {"error": f"{type(error).__name__}: {error}"}
+        sys.stdout.write(json.dumps(answer, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
 
 
 def main() -> None:
     """Fetch every website within the time budget and write data/site-facts.json.
 
     Args:
-        None (reads --minutes, --retry-errors, --offline, --limit from the command line).
+        None (reads --minutes, --retry-errors, --offline, --limit, --extract from the command line).
 
     Returns:
         None.
@@ -2017,16 +2339,26 @@ def main() -> None:
     parser.add_argument("--retry-errors", action="store_true", help="fetch again cached network errors and 5xx")
     parser.add_argument("--offline", action="store_true", help="use the cache only")
     parser.add_argument("--limit", type=int, default=0, help="only the first N hosts (testing)")
+    parser.add_argument("--extract", action="store_true", help="read pages and sites as JSON lines on stdin (server job)")
     args: argparse.Namespace = parser.parse_args()
+    if args.extract:
+        serve_extract()
+        return
     started: float = time.monotonic()
     targets: list[JsonObject] = load_targets()
     fetcher: Fetcher = Fetcher(CACHE_DIR, offline=args.offline, retry_errors=args.retry_errors)
     hosts: dict[str, list[str]] = {}
     kinds: dict[str, str] = {}
+    previous: JsonObject = common.read_json(OUT_PATH) if OUT_PATH.exists() else {}  # type: ignore[assignment]
+    previous_venues: JsonObject = previous.get("venues") or {}  # type: ignore[assignment]
+    set_aside: set[str] = set(SET_ASIDE) | {k for k, v in previous_venues.items() if isinstance(v, dict) and v.get("parked")}
     target: JsonObject
     for target in targets:
         url: str = str(target["url"])
         kinds[url] = classify(url)
+        if str(target["id"]) in set_aside:
+            kinds[url] = "set-aside"
+            continue
         if kinds[url] == "site":
             urls: list[str] = hosts.setdefault(host_key(url), [])
             if url not in urls:
@@ -2074,7 +2406,9 @@ def main() -> None:
     for target in targets:
         url = str(target["url"])
         key: str = str(target["id"])
-        if kinds[url] != "site":
+        if key in set_aside:
+            entries[key] = {**venue_entry(target, None, "set-aside"), **{k: previous_venues[key][k] for k in ("parked",) if isinstance(previous_venues.get(key), dict) and k in previous_venues[key]}}  # type: ignore[index, operator]
+        elif kinds[url] != "site":
             entries[key] = venue_entry(target, None, kinds[url])
         elif url in sites:
             entries[key] = venue_entry(target, sites[url], "site")

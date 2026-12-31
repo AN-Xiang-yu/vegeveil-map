@@ -11,6 +11,7 @@ import { createHandler } from './app.js';
 import { createSnapshot } from './snapshot.js';
 import { pollerFromConfig, plannedGlobalPerDay, plannedHotMaxPerDay } from './poller.js';
 import { createVenuesJob } from './venues-job.js';
+import { createSiteFactsJob } from './sitefacts-job.js';
 
 /**
  * How often old rows are deleted, in milliseconds.
@@ -57,8 +58,17 @@ function main() {
   const venues = createVenuesJob({ settings: config.venues });
   venues.start();
   if (config.venues.enabled) console.log(`venues: one Overpass query a day after ${config.venues.hour}:00 Paris time, at most 3 attempts`);
+  /** @type {import('./sitefacts-job.js').SiteFactsJob} */
+  const siteFacts = createSiteFactsJob({ settings: config.siteFacts, venues: () => {
+    /** @type {import('./venues-job.js').Served | null} */
+    const list = venues.served();
+    return list ? list.list.venues : [];
+  } });
+  siteFacts.start();
+  if (config.siteFacts.enabled) console.log(`sitefacts: website check every night from ${config.siteFacts.hour}:00 Paris time for ${config.siteFacts.windowHours} h, at most ${config.siteFacts.maxRequests} requests a night, ${config.siteFacts.hostGapMs} ms between two requests to a host`);
+  if (config.siteFacts.enabled && !process.env.SITEFACTS_CONTACT_URL) console.warn('SITEFACTS_CONTACT_URL is not set: the User-Agent of the website check carries a placeholder contact address');
   /** @type {import('node:http').Server} */
-  const server = createServer({ requestTimeout: 10000, headersTimeout: 5000 }, createHandler({ config, store, departures, poller, snapshot, venues }));
+  const server = createServer({ requestTimeout: 10000, headersTimeout: 5000 }, createHandler({ config, store, departures, poller, snapshot, venues, siteFacts }));
   server.listen(config.port, config.host, () => console.log(`veggie-server on http://${config.host}:${config.port}`));
   /**
    * Close the server and the database on a stop signal.
@@ -67,6 +77,7 @@ function main() {
   function stop() {
     if (poller) poller.stop();
     venues.stop();
+    siteFacts.stop();
     server.close(() => {
       store.close();
       process.exit(0);

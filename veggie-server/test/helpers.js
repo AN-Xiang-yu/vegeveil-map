@@ -26,9 +26,10 @@ import { createVirtualClock } from './virtual-clock.js';
  * @param {Record<string, string>} [env] Variables on top of the test defaults.
  * @param {import('../src/departures.js').FetchLike} [fetch] A fake PRIM (for the ondemand proxy and the poller).
  * @param {import('../src/venues-job.js').VenuesJob} [venues] The daily venue job behind /api/venues, if any.
+ * @param {import('../src/sitefacts-job.js').SiteFactsJob} [siteFacts] The website check behind /api/site-facts, if any.
  * @returns {Promise<Running>} The running server.
  */
-export async function start(env = {}, fetch, venues) {
+export async function start(env = {}, fetch, venues, siteFacts) {
   /** @type {import('../src/config.js').Config} */
   const config = loadConfig({ HASH_SECRET: 'test-secret-not-real', ALLOWED_ORIGINS: 'https://app.example', GLOBAL_PARSE_WORKER: '0', ...env });
   /** @type {{now: Date}} */
@@ -45,7 +46,7 @@ export async function start(env = {}, fetch, venues) {
   const poller = config.primMode === 'ondemand' ? undefined : pollerFromConfig(config, snapshot, { load: store.primCalls, add: store.addPrimCall }, { fetch: /** @type {import('../src/poller.js').PollFetch | undefined} */ (fetch), timers });
   if (poller && env.START_POLLER === '1') poller.start();
   /** @type {import('node:http').Server} */
-  const server = createServer(createHandler({ config, store, departures, poller, snapshot, venues, now: () => clock.now }));
+  const server = createServer(createHandler({ config, store, departures, poller, snapshot, venues, siteFacts, now: () => clock.now }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
   /** @type {import('node:net').AddressInfo} */
   const address = /** @type {import('node:net').AddressInfo} */ (server.address());
