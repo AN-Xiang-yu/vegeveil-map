@@ -150,7 +150,7 @@ const ALLOWED = {
 /** @type {string[]} */
 const FILES = ['index.html', 'js/shell.js', 'js/labels.js', 'js/dom.js', 'js/frame.js', 'js/i18n.js', 'js/ui/filters.js', 'js/ui/list.js', 'js/ui/me.js', 'js/ui/profile.js', 'js/ui/trust.js', 'js/ui/fresh.js',
   'js/store.js', 'js/map.js', 'js/map-hop.js', 'js/nav.js', 'js/walk-steps.js', 'js/voice-guide.js', 'js/ui/venue.js', 'js/ui/venue-real.js',
-  'js/ui/venue-nav.js', 'js/ui/storefront.js', 'js/trust.js', 'js/avatars.js', 'js/osm-hours.js', 'js/main.js'];
+  'js/ui/venue-nav.js', 'js/ui/storefront.js', 'js/trust.js', 'js/avatars.js', 'js/osm-hours.js', 'js/holidays.js', 'js/main.js'];
 
 /**
  * Drop the comments of a JavaScript file, keeping the line count.

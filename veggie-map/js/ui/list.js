@@ -210,7 +210,8 @@ function factsMarkup(row) {
  * Build the second grey line of a row: the open state by the venue's listed hours at the Paris time now. There is no
  * rating: the app shows none.
  * @param {VenueRow} row The row to describe.
- * @returns {string} Markup of the line, for example "营业至 22:30", "明天 12:00 开门" or "营业时间不详".
+ * @returns {string} Markup of the line, for example "营业至 22:30", "明天 12:00 开门", "元旦 · 营业至 23:00" (hours set
+ *   by a holiday or date rule) or "营业时间不详".
  */
 function openMarkup(row) {
   /** @type {number} */
@@ -219,7 +220,7 @@ function openMarkup(row) {
   /* no hours at all in the data: say nothing, rather than "营业时间没有记录" on every such row */
   if (row.open.unknown && !(row.venue.osm && row.venue.osm.hoursRaw)) return '';
   if (row.open.unknown) return html`<span class="list-row__unknown">${row.open.label}</span>`;
-  return html`<span class="${row.open.open ? '' : 'list-row__closed'}">${row.open.label}</span>`;
+  return html`<span class="${row.open.open ? '' : 'list-row__closed'}">${row.open.note ? `${row.open.note} · ` : ''}${row.open.label}</span>`;
 }
 
 /**

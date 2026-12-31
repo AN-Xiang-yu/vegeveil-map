@@ -477,7 +477,8 @@ check('honesty: a record without an OSM id, a name or a place is refused', [stor
 check('honesty: links that are not web or tel addresses are dropped', [realVenue({ website: 'javascript:alert(1)' }).osm.website, realVenue({ phone: 'call us' }).osm.phone, realVenue({ website: 'https://example.org/a' }).osm.website], ['', '', 'https://example.org/a']);
 
 store.setRealClock(new Date('2026-12-24T20:30:00Z'));
-check('the Paris clock reads the device time in Paris', store.nowParis(), { day: 3, minutes: 1290, label: '周四 21:30' });
+check('the Paris clock reads the device time in Paris', store.nowParis(), { day: 3, minutes: 1290, label: '周四 21:30', date: { year: 2026, month: 12, day: 24 } });
+check('real hours: a date rule closes the place until a date weeks ahead', store.openState(realVenue({ hours: 'Mo 18:00-22:00; Tu-Sa 11:30-15:45,18:00-22:00; 2026 Dec 10-2027 Jan 10 closed' })), { open: false, label: '1 月 11 日 18:00 开门', note: '特别安排' });
 check('real hours: open until', store.openState(realVenue({ hours: 'Mo-Su 12:00-23:00' })), { open: true, label: '营业至 23:00' });
 check('real hours: closing soon counts minutes', store.minutesLeft(realVenue({ hours: 'Mo-Su 12:00-22:00' })), 30);
 check('real hours: opens tomorrow', store.openState(realVenue({ hours: 'Mo-Su 12:00-15:00' })), { open: false, label: '明天 12:00 开门' });
@@ -486,6 +487,17 @@ check('real hours: the end of the day reads 24:00', store.openState(realVenue({ 
 check('real hours: unreadable hours are unknown, never open', [store.openState(realVenue({ hours: 'every day from12 to 23' })), store.openState(realVenue({}))], [{ open: false, unknown: true, label: '营业时间只有文字说明' }, { open: false, unknown: true, label: '营业时间没有记录' }]);
 check('real hours: closed for today only when known', [store.closedForToday(realVenue({ hours: 'Mo-Su 12:00-15:00' })), store.closedForToday(realVenue({ hours: 'Mo-Su 22:00-23:00' })), store.closedForToday(realVenue({ hours: 'nonsense' }))], [true, false, false]);
 check('real hours: unknown hours do not pass 营业中', store.passesFilters(realVenue({ hours: 'see website' }), '', { ...store.cleanFilters(null), openNow: true }), false);
+
+/* 1 January 2027, a Friday and a public holiday, at noon in Paris */
+store.setRealClock(new Date('2027-01-01T11:00:00Z'));
+check('holiday: the Paris clock gives the date', store.nowParis().date, { year: 2027, month: 1, day: 1 });
+check('holiday: weekday hours alone are not trusted on a public holiday', store.openState(realVenue({ hours: 'Mo-Su 11:00-23:00' })), { open: false, unknown: true, holiday: true, label: '今天是元旦，营业时间可能不同' });
+check('holiday: a PH rule is used and named', store.openState(realVenue({ hours: 'Mo-Fr 09:00-18:00; PH 11:30-23:00' })), { open: true, label: '营业至 23:00', note: '元旦' });
+check('holiday: PH off skips to the next opening', store.openState(realVenue({ hours: 'Mo-Fr 12:00-14:00; PH off' })), { open: false, label: '周一 12:00 开门', note: '元旦' });
+check('holiday: a date rule for today counts as a holiday rule', store.openState(realVenue({ hours: 'Mo-Su 12:00-23:00; Jan 01 off' })), { open: false, label: '明天 12:00 开门', note: '元旦' });
+check('holiday: 营业中 keeps venues with a holiday rule only', [store.passesFilters(realVenue({ hours: 'Mo-Su 11:00-23:00' }), '', { ...store.cleanFilters(null), openNow: true }), store.passesFilters(realVenue({ hours: 'Mo-Su,PH 11:00-23:00' }), '', { ...store.cleanFilters(null), openNow: true })], [false, true]);
+check('holiday: a venue without a holiday rule is not closed for today', store.closedForToday(realVenue({ hours: 'Sa 12:00-15:00' })), false);
+store.setRealClock(new Date('2026-12-24T20:30:00Z'));
 
 check('every id of the app is a real one', [store.isVenueId('n13226610760'), store.isVenueId('w1'), store.isVenueId('ovt:ab-12'), store.isVenueId('v03'), store.isVenueId('nearby')], [true, true, true, false, false]);
 storage.set('veggie-map:v1', JSON.stringify({ source: 'demo' }));

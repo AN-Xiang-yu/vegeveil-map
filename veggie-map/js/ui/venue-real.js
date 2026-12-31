@@ -22,6 +22,7 @@ import { freshMarkup, feedbackMarkup } from './fresh.js';
  * @typedef {import('../store.js').Distance} Distance
  * @typedef {import('../store.js').DietFit} DietFit
  * @typedef {import('../store.js').OpenState} OpenState
+ * @typedef {import('../store.js').ParisNow} ParisNow
  * @typedef {import('../store.js').OsmFacts} OsmFacts
  * @typedef {{label: string, body: string}} InfoRow
  * @typedef {{href: string, label: string, web: boolean}} ContactLink
@@ -190,6 +191,7 @@ function dietValue(venue) {
 function openCell(venue) {
   /** @type {OpenState} */
   const open = openState(venue);
+  if (open.holiday) return { value: t('real.cell.holiday'), sub: t('real.cell.holidaySub'), open: false };
   if (open.unknown) return { value: t('real.cell.unknown'), sub: factsOf(venue).hoursRaw ? t('real.cell.textOnly') : t('real.cell.noRecord'), open: false };
   if (open.open) return { value: t('real.cell.open'), sub: shortUntil(open.label), open: true };
   return { value: t('real.cell.closed'), sub: open.label, open: false };
@@ -258,16 +260,17 @@ function openCellMarkup(venue) {
 }
 
 /**
- * Write today's hours of a real venue, for the fact line of the head.
+ * Write today's hours of a real venue, for the fact line of the head, with what makes them unusual.
  * @param {Venue} venue A real venue.
- * @returns {string} For example "12:00–14:30、19:00–22:30" or "休息"; empty when the hours could not be read.
+ * @returns {{times: string, note: string}} For example {times: '12:00–14:30、19:00–22:30', note: ''} or {times: '休息',
+ *   note: '元旦'}; times is empty when the hours could not be read.
  */
 function todayHours(venue) {
-  /** @type {number} */
-  const today = nowParis().day;
-  /** @type {{days: string, times: string, from: number, to: number} | undefined} */
-  const row = venue.parsed ? weekRows(venue.parsed).find((entry) => entry.from <= today && today <= entry.to) : undefined;
-  return row ? row.times : '';
+  /** @type {ParisNow} */
+  const now = nowParis();
+  /** @type {{days: string, times: string, from: number, to: number, note: string} | undefined} */
+  const row = venue.parsed ? weekRows(venue.parsed, now.date).find((entry) => entry.from <= now.day && now.day <= entry.to) : undefined;
+  return row ? { times: row.times, note: row.note } : { times: '', note: '' };
 }
 
 /**
@@ -290,9 +293,9 @@ function openLineMarkup(venue) {
     /* unknown hours are a gap in the data, not an alarm: grey, never the red of a closed place */
     return html`<span class="venue-head__unknown">${open.label}${ask ? t('real.askHours') : ''}</span>`;
   }
-  /** @type {string} */
+  /** @type {{times: string, note: string}} */
   const today = todayHours(venue);
-  return html`<b class="${open.open && !left ? '' : 'venue-head__closed'}">${status}</b>${today ? html` · ${t('day.today')} <span class="venue-nowrap">${today}</span>` : ''}`;
+  return html`<b class="${open.open && !left ? '' : 'venue-head__closed'}">${status}</b>${today.times ? html` · ${today.note || t('day.today')} <span class="venue-nowrap">${today.times}</span>` : ''}`;
 }
 
 /**
@@ -543,10 +546,14 @@ function tagsMarkup(venue) {
 function hoursMarkup(venue) {
   /** @type {OsmFacts} */
   const facts = factsOf(venue);
-  /** @type {Array<{days: string, times: string, from: number, to: number}>} */
-  const rows = venue.parsed ? weekRows(venue.parsed) : [];
+  /** @type {ParisNow} */
+  const now = nowParis();
+  /** @type {Array<{days: string, times: string, from: number, to: number, note: string}>} */
+  const rows = venue.parsed ? weekRows(venue.parsed, now.date) : [];
   /** @type {number} */
-  const today = nowParis().day;
+  const today = now.day;
+  /** @type {string[]} */
+  const dated = venue.parsed && venue.parsed.ok ? venue.parsed.dated : [];
   if (!hasHours(venue)) return '';
   /** @type {string} */
   let body = '';
@@ -554,8 +561,8 @@ function hoursMarkup(venue) {
     body = html`<table class="venue-week"><caption class="sr-only">${t('real.hours.caption')}</caption><tbody>${rows.map((row) => {
       /** @type {boolean} */
       const now = row.from <= today && today <= row.to;
-      return html`<tr${now ? raw(' class="is-today"') : ''}><th scope="row">${row.days}${now ? html`<span class="venue-week__today">${t('day.today')}</span>` : ''}</th><td>${row.times}</td></tr>`;
-    })}</tbody></table>${/\bPH\b/.test(facts.hoursRaw) ? html`<p class="venue-fine">${t('real.hours.holidays')}</p>` : ''}`;
+      return html`<tr${now ? raw(' class="is-today"') : ''}><th scope="row">${row.days}${now ? html`<span class="venue-week__today">${t('day.today')}</span>` : ''}</th><td>${row.note ? html`<span class="venue-week__note">${row.note}</span>` : ''}${row.times}</td></tr>`;
+    })}</tbody></table>${dated.length ? html`<p class="venue-fine">${t('real.hours.dated')}<span lang="en">${dated.join('; ')}</span></p>` : ''}`;
   } else if (facts.hoursRaw) {
     body = html`<p>${t('real.hours.raw')}</p><p class="venue-real__raw" lang="en">${facts.hoursRaw}</p>`;
   }

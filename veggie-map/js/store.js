@@ -32,7 +32,11 @@
  * @typedef {'fits' | 'check' | 'ask' | 'no'} FitLevel
  * @typedef {{level: FitLevel, label: string, short: string, notes: string[], veganListed: boolean}} DietFit How a real
  *   venue's diet tags meet a profile (dietFit()).
- * @typedef {{open: boolean, label: string, unknown?: boolean}} OpenState
+ * @typedef {{open: boolean, label: string, unknown?: boolean, note?: string, holiday?: boolean}} OpenState note: what
+ *   makes today's hours unusual (the public holiday's name, or "特别安排" for a date rule), when they come from such a
+ *   rule; holiday: today is a public holiday the venue's hours say nothing about (then unknown is true too).
+ * @typedef {{day: number, minutes: number, label: string, date: import('./holidays.js').CalendarDate}} ParisNow The
+ *   time in Paris: weekday (0 = Monday), minutes after midnight, a label such as "周四 21:13" and the calendar date.
  * @typedef {{base: string, avoid: string[]}} Profile
  * @typedef {{dishes: number, veg: number, vegan: number, url: string, d: string}} MenuCount One venue of
  *   data/menu-counts.json: the dishes counted on the venue's own menu (all of them), how many of those the menu labels
@@ -60,7 +64,8 @@
 
 import { KIND, CAT, AVOID_OPTIONS, avoidLabel, itemWord, coveredByBase, inParis, placeWords, DEPARTMENTS, foldText, departmentOfWord } from './labels.js';
 import { loadWalkNet, streetMetres, walkRoute, WALK_SPEED } from './walk-route.js';
-import { parseHours, hoursAt, clockOf } from './osm-hours.js';
+import { parseHours, hoursAt, clockOf, dayNote } from './osm-hours.js';
+import { addDays } from './holidays.js';
 import { useFreshness, cleanNewPlaces, FRESHNESS_FILE } from './trust.js';
 import { currentLang, LANGS, t, listSep, weekdayName, formatDistance, distanceParts, formatDate as formatCalendar } from './i18n.js';
 
@@ -862,7 +867,7 @@ export function isVenueId(id) {
 let fixedNow = null;
 /**
  * The last reading of the Paris clock, kept for the minute it was read in (results() asks for it once per venue).
- * @type {{minute: number, value: {day: number, minutes: number, label: string}} | null}
+ * @type {{minute: number, value: ParisNow} | null}
  */
 let parisRead = null;
 /**
@@ -885,8 +890,7 @@ export function setRealClock(at) {
 /**
  * Read the time in Paris now (the device clock, in the Europe/Paris time zone). Venues open and close by it, so that
  * a place is never shown open or closed at a made-up time.
- * @returns {{day: number, minutes: number, label: string}} day: 0 = Monday; minutes after midnight; label such as
- *   "周四 21:13".
+ * @returns {ParisNow} day: 0 = Monday; minutes after midnight; label such as "周四 21:13"; the date in Paris.
  */
 export function nowParis() {
   /** @type {Date} */
@@ -898,22 +902,26 @@ export function nowParis() {
   let day = 0;
   /** @type {number} */
   let minutes = 0;
+  /** @type {import('./holidays.js').CalendarDate} */
+  let date = { year: 1970, month: 1, day: 1 };
   try {
-    if (!parisFormat) parisFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    if (!parisFormat) parisFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', weekday: 'short', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     /** @type {Record<string, string>} */
     const parts = {};
     for (const part of parisFormat.formatToParts(at)) parts[part.type] = part.value;
     day = Math.max(0, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(parts.weekday));
     minutes = (Number(parts.hour) % 24) * 60 + Number(parts.minute);
+    date = { year: Number(parts.year), month: Number(parts.month), day: Number(parts.day) };
   } catch (error) {
     /* no time zone data on this device: Paris winter time (UTC+1) is the closest plain guess */
     /** @type {Date} */
     const shifted = new Date(at.getTime() + 3600000);
     day = (shifted.getUTCDay() + 6) % 7;
     minutes = shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+    date = { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1, day: shifted.getUTCDate() };
   }
-  /** @type {{day: number, minutes: number, label: string}} */
-  const value = { day, minutes, label: `${weekdayName(day)} ${clockOf(minutes)}` };
+  /** @type {ParisNow} */
+  const value = { day, minutes, label: `${weekdayName(day)} ${clockOf(minutes)}`, date };
   parisRead = { minute, value };
   return value;
 }
@@ -939,37 +947,46 @@ function endClock(minutes) {
 /**
  * Read the opening hours of a real venue at the Paris time now.
  * @param {Venue} venue A real venue.
- * @returns {{at: HoursState | null, now: {day: number, minutes: number, label: string}}} The state (null when the
+ * @returns {{at: HoursState | null, now: ParisNow}} The state (null when the
  *   hours are missing or could not be read) and the moment it was read for.
  */
 function realHoursNow(venue) {
-  /** @type {{day: number, minutes: number, label: string}} */
+  /** @type {ParisNow} */
   const now = nowParis();
   /** @type {Hours | undefined} */
   const hours = venue.parsed;
-  return { at: hours && hours.ok ? hoursAt(hours, now.day, now.minutes) : null, now };
+  return { at: hours && hours.ok ? hoursAt(hours, now.day, now.minutes, now.date) : null, now };
 }
 
 /**
  * Tell whether a real venue is open now in Paris and say so in words. Hours that are missing or could not be read
- * never count as open.
+ * never count as open; on a public holiday the hours say nothing about, the venue counts as unknown too (its weekday
+ * hours may not hold), as it does for the open-now filter.
  * @param {Venue} venue A real venue.
  * @returns {OpenState} For example {open: true, label: '营业至 22:30'}, {open: false, label: '明天 12:00 开门'} or
  *   {open: false, unknown: true, label: '营业时间只有文字说明'} (or '营业时间没有记录').
  */
 function realOpenState(venue) {
-  /** @type {{at: HoursState | null, now: {day: number, minutes: number, label: string}}} */
+  /** @type {{at: HoursState | null, now: ParisNow}} */
   const read = realHoursNow(venue);
   /** @type {HoursState | null} */
   const at = read.at;
   if (!at) return { open: false, unknown: true, label: venue.osm && venue.osm.hoursRaw ? t('open.textOnly') : t('open.noHours') };
-  if (at.open) return { open: true, label: at.until === null ? t('open.allDay') : t('open.until', { time: endClock(at.until) }) };
-  if (!at.next) return { open: false, label: t('open.never') };
+  if (at.holiday && !at.special) return { open: false, unknown: true, holiday: true, label: t('open.holidayMaybe', { name: t(`holiday.${at.holiday}`) }) };
+  /** @type {string} */
+  const note = at.special ? dayNote({ spans: [], holiday: at.holiday, special: true }) : '';
+  /** @type {{note?: string}} */
+  const extra = note ? { note } : {};
+  if (at.open) return { open: true, label: at.until === null ? t('open.allDay') : t('open.until', { time: endClock(at.until) }), ...extra };
+  if (!at.next) return { open: false, label: t('open.never'), ...extra };
   /** @type {string} */
   const time = clockOf(at.next.at);
-  if (at.next.day === read.now.day && at.next.at > read.now.minutes) return { open: false, label: t('open.opensAt', { time }) };
-  if (at.next.day === (read.now.day + 1) % 7) return { open: false, label: t('open.opensTomorrow', { time }) };
-  return { open: false, label: t('open.opensDay', { day: weekdayName(at.next.day), time }) };
+  if (at.next.ahead === 0) return { open: false, label: t('open.opensAt', { time }), ...extra };
+  if (at.next.ahead === 1) return { open: false, label: t('open.opensTomorrow', { time }), ...extra };
+  if (at.next.ahead < 7) return { open: false, label: t('open.opensDay', { day: weekdayName(at.next.day), time }), ...extra };
+  /** @type {import('./holidays.js').CalendarDate} */
+  const on = addDays(read.now.date, at.next.ahead);
+  return { open: false, label: t('open.opensDate', { date: formatCalendar(on), time }), ...extra };
 }
 
 /**
@@ -988,7 +1005,7 @@ export function openState(venue) {
  * @returns {number} Minutes left, from 1 to 59; 0 when the venue is closed or stays open for an hour or more.
  */
 export function minutesLeft(venue) {
-  /** @type {{at: HoursState | null, now: {day: number, minutes: number, label: string}}} */
+  /** @type {{at: HoursState | null, now: ParisNow}} */
   const read = realHoursNow(venue);
   if (!read.at || !read.at.open || read.at.until === null) return 0;
   /** @type {number} */
@@ -1154,10 +1171,10 @@ export function formatDate(iso) {
  * @returns {boolean} True for "今天已打烊" and "今天休息".
  */
 export function closedForToday(venue) {
-  /** @type {{at: HoursState | null, now: {day: number, minutes: number, label: string}}} */
+  /** @type {{at: HoursState | null, now: ParisNow}} */
   const read = realHoursNow(venue);
-  if (!read.at || read.at.open) return false;
-  return !(read.at.next && read.at.next.day === read.now.day && read.at.next.at > read.now.minutes);
+  if (!read.at || read.at.open || (read.at.holiday && !read.at.special)) return false;
+  return !(read.at.next && read.at.next.ahead === 0);
 }
 
 /**
