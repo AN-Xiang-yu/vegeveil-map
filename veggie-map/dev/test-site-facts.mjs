@@ -107,6 +107,11 @@ check('no OSM phone: the site\'s phone is used and marked', [venues[0].osm?.phon
 check('conflict: the newer phone wins, one value only; OSM hours are never replaced', [venues[1].osm?.phone, venues[1].osm?.hoursRaw, venues[1].site?.phone, venues[1].site?.hours], ['+33 1 43 55 26 18', 'Mo-Fr 12:00-22:00', true, false]);
 check('OSM values stay when the site gives nothing better', [venues[2].osm?.phone, venues[2].osm?.hoursRaw], ['+33 1 40 00 00 02', 'Mo-Sa 12:00-22:00']);
 
+/** @type {import('../js/store.js').Venue} */
+const owned = venue('n2', { hours: '', phone: '+33 1 40 00 00 03' });
+owned.owner = /** @type {any} */ ({ phone: '+33 1 40 00 00 03', hours: '' });
+site.applySiteFacts([owned], facts);
+check('an approved owner correction wins over the site (phone kept, site prefer ignored)', [owned.osm?.phone, owned.site?.phone], ['+33 1 40 00 00 03', false]);
 check('notice: the current closure is picked', site.siteNotice(venues[0], '2026-12-31')?.to, '2027-01-02');
 check('notice: after it, the next special day', site.siteNotice(venues[0], '2027-01-03')?.hours, '11:00-16:00');
 check('notice: past notices and those more than 30 days ahead are not shown', [site.siteNotice(venues[0], '2027-01-04'), site.siteNotice(venues[0], '2026-11-01')], [null, null]);

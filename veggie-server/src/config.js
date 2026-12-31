@@ -13,7 +13,8 @@
  *   night: Night | null, timeZone: string, globalWorker: boolean, globalTimeoutMs: number, stopAreasFile: string,
  *   streamsMax: number, streamsPerIp: number, streamMaxStops: number, streamHeartbeatSeconds: number,
  *   primEnabled: boolean, primKillFile: string, primMaxConcurrent: number, onScreenSeconds: number,
- *   staleKeepMinutes: number, venues: import('./venues-job.js').JobSettings,
+ *   staleKeepMinutes: number, venues: import('./venues-job.js').JobSettings, reportsPerHour: number,
+ *   reportsPerDeviceHour: number, ownerUpdatesPerDay: number, overridesFile: string,
  *   siteFacts: import('./sitefacts-job.js').SiteFactsSettings}} Config
  * @typedef {'global' | 'hot' | 'hybrid' | 'ondemand'} Mode How the server gets real-time data from PRIM: global (one
  *   whole-network call per interval), hot (per-stop calls for the stops users asked for lately), hybrid (global, plus
@@ -175,6 +176,10 @@ export function loadConfig(env) {
     streamsPerIp: intBetween(env.STREAMS_PER_IP, 4, 1, 1000),
     streamMaxStops: intBetween(env.STREAM_MAX_STOPS, 10, 1, 50),
     streamHeartbeatSeconds: intBetween(env.STREAM_HEARTBEAT_SECONDS, 25, 1, 300),
+    reportsPerHour: intBetween(env.REPORTS_PER_HOUR, 30, 1, 10000),
+    reportsPerDeviceHour: intBetween(env.REPORTS_PER_DEVICE_HOUR, 10, 1, 1000),
+    ownerUpdatesPerDay: intBetween(env.OWNER_UPDATES_PER_DAY, 3, 1, 1000),
+    overridesFile: env.OVERRIDES_FILE || 'owner-overrides.json',
     venues: {
       enabled: env.VENUES_ENABLED !== '0',
       hour: intBetween(env.VENUES_HOUR, 5, 0, 23), /* Paris time */

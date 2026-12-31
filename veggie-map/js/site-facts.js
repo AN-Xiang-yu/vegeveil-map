@@ -146,7 +146,8 @@ export async function readSiteFacts(base, getJson) {
  * Put the website facts into the venues: the site's hours only when OpenStreetMap has none (a site's structured
  * hours are sometimes a template's, so they never replace OpenStreetMap's); the site's phone when OpenStreetMap has
  * none or when the site is the newer of two that disagree (prefer.phone, worked out by the tool); the notices
- * always. A replaced value is not shown next to the other, so a page never shows two different values.
+ * always. A value an owner corrected (venue.owner, approved by a moderator) is never replaced. A replaced value is
+ * not shown next to the other, so a page never shows two different values.
  * @param {Venue[]} venues The venues (changed in place).
  * @param {Map<string, SiteFact>} facts The facts by venue id.
  * @returns {number} How many venues took something.
@@ -160,7 +161,10 @@ export function applySiteFacts(venues, facts) {
     if (!fact || venue.source !== 'osm' || !venue.osm) continue;
     /** @type {SiteUse} */
     const site = { hours: false, hoursUrl: '', phone: false, phoneUrl: '', notices: fact.notices };
-    if (fact.hours && !venue.osm.hoursRaw) {
+    /* an owner's correction a moderator approved (js/overrides.js, applied before) always wins */
+    /** @type {{hours?: string, phone?: string} | undefined} */
+    const owner = venue.owner;
+    if (fact.hours && !venue.osm.hoursRaw && !(owner && owner.hours)) {
       /** @type {import('./osm-hours.js').Hours} */
       const parsed = parseHours(fact.hours);
       if (parsed && parsed.ok) {
@@ -170,7 +174,7 @@ export function applySiteFacts(venues, facts) {
         site.hoursUrl = fact.hoursUrl;
       }
     }
-    if (fact.phone && (!venue.osm.phone || fact.preferPhone)) {
+    if (fact.phone && (!venue.osm.phone || fact.preferPhone) && !(owner && owner.phone)) {
       venue.osm.phone = fact.phone;
       site.phone = true;
       site.phoneUrl = fact.phoneUrl;

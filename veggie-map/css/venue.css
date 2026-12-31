@@ -697,6 +697,14 @@ html:not(:lang(zh)) .venue-proof__bit {
   font-size: var(--fs-xs);
 }
 
+/* the holiday's name (or 特别安排) before the hours of a day a holiday or date rule sets */
+.venue-week__note {
+  margin-right: 6px;
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-text);
+}
+
 .venue-real__means {
   margin: 8px 0 0;
 }

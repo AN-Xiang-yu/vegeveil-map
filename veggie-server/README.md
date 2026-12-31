@@ -7,7 +7,8 @@
 3. 公交实时下一班：要调用 IDFM 的 PRIM 接口，需要 API key，key 绝不能放进浏览器。由服务器统一去拉，用户只读服务器里的数据，所以用户再多，PRIM 调用次数也不会变（见下面的「实时数据：中心拉取」和 `LOADTEST.md`）。
 4. 每周刷新数据（OSM 店铺、GTFS 时刻表、核对信息），见 `jobs/refresh.md`。
 5. 店铺列表每天自动更新：服务器每天向 Overpass 发一次查询，app 从服务器拿列表，用户从不直接调用 OpenStreetMap 的服务（见下面的「店铺列表：每天更新一次」）。
-6. 店家官网的营业时间、电话和节假日休息通知：服务器每晚按固定规则去看店家自己的网站（见下面的「店家官网：定时抓取」）。
+6. 用户报告和店家更正：店铺页上一键报告「今天没开」等，店主提交更正；更正必须经人工审核才显示（见下面的「店家更正和用户报告」）。
+7. 店家官网的营业时间、电话和节假日休息通知：服务器每晚按固定规则去看店家自己的网站（见下面的「店家官网：定时抓取」）。
 
 只用 Node 22 自带的模块（`node:http`、`node:sqlite`、`node:crypto`），没有任何 npm 依赖，不用 `npm install`。
 
@@ -28,7 +29,7 @@ curl http://127.0.0.1:8787/healthz
 node --test veggie-server/test/
 ```
 
-共 73 个测试（其中 11 个是店家官网的定时抓取：时段分布、robots.txt、调度、304 和同样内容、Retry-After 退避、robots 禁止和 Crawl-delay 间隔、失败计数和放慢、每晚预算和开关、/api/site-facts 的 ETag，以及调用真实 Python 读取器的端到端；8 个是每天的店铺列表：和 `tools/fetch_osm.py` 同样的查询框和字段、正常更新和变化记录、规定时间前不查、429 后换第二个实例、每天最多 3 次（重启也不会多）、缩水保护、坏回复、gzip 和 ETag/304）：输入校验、和 app 常量是否一致、限流、CORS、请求体大小、两人确认规则、时间窗口、过期删除、SIRI 解析（含一条真实 PRIM 返回）、中心拉取的调度（间隔、热门站的过期和上限、按站拉、失败后 10 秒不再问、熔断、开关、每秒最多 4 次且同时最多 2 个、夜间放慢、按 PRIM 配额头摊平和分级、两种 429、计数重启后不丢）、对着假 PRIM 服务器的配额倒数和缓存命中、用户请求绝不触发 PRIM 调用、ETag 和 304、过期标记、SSE 推送、单独线程解析、旧的按需代理。测试不联网，PRIM 换成假服务器（`test/fake-prim.js`），店家网站换成假网站（`test/fake-sites.js`，用虚拟时钟，不真的等）。
+共 87 个测试（其中 11 个是店家官网的定时抓取：时段分布、robots.txt、调度、304 和同样内容、Retry-After 退避、robots 禁止和 Crawl-delay 间隔、失败计数和放慢、每晚预算和开关、/api/site-facts 的 ETag，以及调用真实 Python 读取器的端到端；14 个是用户报告和店家更正：每个接口、按设备和按 IP 的限流、显示门槛、「今天没开」只算当天、邮箱 90 天删除、审核通过和驳回；8 个是每天的店铺列表：和 `tools/fetch_osm.py` 同样的查询框和字段、正常更新和变化记录、规定时间前不查、429 后换第二个实例、每天最多 3 次（重启也不会多）、缩水保护、坏回复、gzip 和 ETag/304）：输入校验、和 app 常量是否一致、限流、CORS、请求体大小、两人确认规则、时间窗口、过期删除、SIRI 解析（含一条真实 PRIM 返回）、中心拉取的调度（间隔、热门站的过期和上限、按站拉、失败后 10 秒不再问、熔断、开关、每秒最多 4 次且同时最多 2 个、夜间放慢、按 PRIM 配额头摊平和分级、两种 429、计数重启后不丢）、对着假 PRIM 服务器的配额倒数和缓存命中、用户请求绝不触发 PRIM 调用、ETag 和 304、过期标记、SSE 推送、单独线程解析、旧的按需代理。测试不联网，PRIM 换成假服务器（`test/fake-prim.js`）。
 
 ## 接口
 
@@ -46,6 +47,10 @@ node --test veggie-server/test/
 | GET | `/api/venues` | 每天更新的店铺列表（服务器存的最后一份合格列表，不会触发 Overpass 调用） |
 | GET | `/api/venues/changes` | 最近 30 天每天新增、删除、改动的店铺 id |
 | GET | `/api/site-facts` | 从店家官网读到的营业时间、电话和休息通知（格式同 `veggie-map/data/site-facts.json`，强 ETag、gzip、304，同 `/api/venues`） |
+| POST | `/api/reports` | 一条一键报告（今天没开、永久关门了、营业时间不对、电话不对、能吃素、其实不能吃素） |
+| GET | `/api/reports/summary?venue=n123` | 某家店的报告汇总（只给过了门槛的部分）；不带 `venue` 时是所有店的精简汇总（带 ETag） |
+| POST | `/api/owner-updates` | 店主提交的更正，进审核队列，绝不自动公开 |
+| GET | `/api/overrides` | 已审核通过的店家更正（带 ETag），app 叠加在店铺数据上 |
 
 ### POST /api/feedback
 
@@ -219,6 +224,94 @@ SIRI Lite 的格式参考的是 PRIM 官方文档（"Prochains passages" 接口�
 
 app 这边：`veggie-map/js/store.js` 只在页面里有 `<meta name="veggie-api" content="...">` 时才问 `/api/venues`（3 秒超时；content 写服务器地址，同源写 `/`；没有这个标签或为空就是静态版本，不发请求），拿不到就用自带的 `data/osm-venues.json`。列表页、地图和店铺页上已有的数据日期（"数据 {day}"）显示的是 `osmBase`，所以服务器更新以后它自己就会变。app 和服务器不同源时，要把 app 的网址写进 `ALLOWED_ORIGINS`。
 
+## 店家更正和用户报告
+
+两条让真人改正店铺信息的路，都不需要账号，都不收个人信息（除了店主自愿留下、只用来核实的邮箱）。
+
+### POST /api/reports
+
+```json
+{"venueId": "n123", "kind": "hours_wrong", "device": "app 随机生成的设备号", "note": "周一休息"}
+```
+
+- `kind`：`closed_today`（今天没开）、`closed_forever`（永久关门了）、`hours_wrong`（营业时间不对）、`phone_wrong`（电话不对）、`veg_yes`（能吃素）、`veg_no`（其实不能吃素）。和 `veggie-map/js/reports.js` 的 `REPORT_KINDS` 一样（测试会对比）。
+- `note`：只有 `hours_wrong` 可以带，最多 80 字，写实际营业时间；只进审核队列，从不公开。
+- `device`：和 `/api/checks` 一样，app 第一次发报告时随机生成，服务器只存哈希。同一台设备对同一家店的同一种报告只算一次（再报只更新时间）；`veg_yes` 和 `veg_no` 互相替换。
+- 限流：每个 IP 每小时 `REPORTS_PER_HOUR` 次（默认 30），每台设备每小时 `REPORTS_PER_DEVICE_HOUR` 次（默认 10），超了回 429 和 `Retry-After`。
+- 成功回 `201 {"ok": true, "summary": {...}}`，`summary` 和下面的汇总一样。
+
+### GET /api/reports/summary
+
+```json
+{"venue": "n123", "day": "2027-01-19", "today": {"n": 2, "last": "2027-01-19T13:20:00.000Z"},
+ "gone": false, "info": true, "veg": {"yes": 3, "no": 1}}
+```
+
+只返回过了门槛的汇总，没过门槛的数字一律不给（`veggie-server/src/reports.js` 的 `REPORT_RULES`，app 的 `js/reports.js` 有同一份，拿到后还会再按门槛检查一遍）：
+
+| 报告 | 公开显示的条件 | app 上的字 |
+| --- | --- | --- |
+| 今天没开 | 1 台设备起，只在报告的那个巴黎日期内（过了巴黎午夜就不算，两天后删除） | 1 台：「有人报告今天没开（14:20）」；2 台起：「2 人分别报告今天没开（最近 14:20），去之前最好先打个电话」 |
+| 永久关门了 | 30 天内 3 台不同设备 | 「多人报告已永久关门，待核实」；绝不自动删店，只进审核清单 |
+| 营业时间不对 / 电话不对 | 90 天内 2 台不同设备（两种合计） | 「有人报告信息可能有误」；具体内容只进审核队列 |
+| 能吃素 / 其实不能吃素 | 90 天内两种合计 2 个回答 | 「3 人说能吃素 · 1 人说不能吃素」 |
+
+不带 `venue` 时返回所有有东西可显示的店：`{"day": "...", "rules": {...}, "venues": {"n123": {"today": [2, "<时间>"], "gone": 1, "info": 1, "veg": [3, 1]}}}`，强 ETag，带 `If-None-Match` 没变时回 304，`Cache-Control: public, max-age=60`（"今天没开"一天里会变，所以缓存很短）。app 启动时拿一次，打开店铺页时再拿那一家的。
+
+没配置服务器时（`<meta name="veggie-api">` 为空或没有，静态版本就是这样），按钮照样能点，报告只存在这台手机上，页面写明"只存在这台手机上"，只显示"你报告了：……"，从不显示别人的数字。
+
+### POST /api/owner-updates
+
+```json
+{"venueId": "n123", "role": true, "consent": true,
+ "hours": {"mo": "off", "tu": "12:00-14:30,19:00-22:30", "we": "...", "th": "...", "fr": "...", "sa": "...", "su": "off"},
+ "closures": [{"from": "2027-08-01", "to": "2027-08-20"}],
+ "phone": "+33 1 23 45 67 89", "website": "https://example.org/",
+ "offer": {"level": "vegan", "dishes": ["Bowl de saison", "Dal"]},
+ "email": "只用于核实，可不填", "note": "可不填"}
+```
+
+- `role`（我是店主或员工）和 `consent`（同意下面的隐私说明）必须是 `true`。
+- 其余字段都可以不填，但至少要改一项：`hours` 要 7 天都写（`off` 或最多 3 段 `HH:MM-HH:MM`），`closures` 最多 4 段、每段最多 120 天，`offer.level` 是 `vegan` / `vegetarian` / `options`，最多 5 道菜名。
+- 每个 IP 每天 `OWNER_UPDATES_PER_DAY` 次（默认 3）。
+- 成功回 `201 {"ok": true, "id": 4, "status": "pending"}`。**这时什么都不会公开**，只是进了审核队列。
+
+### GET /api/overrides
+
+审核通过的更正：`{"updatedAt": "...", "venues": {"n123": {"at": "2027-01-20", "ref": 4, "hours": "Mo off; Tu 12:00-14:30,19:00-22:30; ...", "closures": [...], "phone": "...", "website": "...", "offer": {...}}}}`。文件是 `OVERRIDES_FILE`（默认 `owner-overrides.json`），只由审核脚本写，服务器发现文件变了就重新读，不用重启。强 ETag，304，`Cache-Control: public, max-age=300, stale-while-revalidate=3600`。里面没有邮箱，也没有任何关于提交人的信息。
+
+app（只在配置了服务器时）启动时和店铺列表一起拿，最多等 2.5 秒，拿不到就当没有。拿到后把营业时间、电话、网站、素食程度替换到店铺数据上（地图图钉和筛选也跟着变），店铺页营业时间下面显示「店家提供 · 2027-01-20」一块：改了哪些、素食程度和菜名、还没过的休息日期；今天在休息日期内时，"还开着吗"那里还会写「店家说今天休息（到 08-20）」。
+
+### 审核步骤（在服务器上）
+
+审核脚本用和服务器一样的 `DB_PATH`、`OVERRIDES_FILE`：
+
+```sh
+cd veggie-server
+node scripts/moderate.js list              # 待审核的更正（list approved / rejected / all 看别的）
+node scripts/moderate.js show 4            # 看一条的全部内容和联系邮箱
+node scripts/moderate.js approve 4         # 通过：写进 owner-overrides.json，删除邮箱
+node scripts/moderate.js reject 4 无法核实  # 驳回：不公开，删除邮箱，30 天后删除整条
+node scripts/moderate.js revoke n123       # 撤下某家店已公开的更正
+node scripts/moderate.js reports           # 用户报告的审核清单：营业时间/电话不对（含写的实际时间）、多人报告永久关门的店
+node scripts/moderate.js purge             # 马上删除过期数据（服务器每 6 小时也会自动删）
+```
+
+核实一条店主更正：
+
+1. `show` 看内容，对照店的官网、Google 上的店铺信息或门口照片。
+2. 要确认是不是店主：打店里公开的电话（不要打提交里写的电话），或者给店官网上公布的邮箱写信；留了联系邮箱的，可以写信问一句，但邮箱本身不能证明身份。
+3. 对得上就 `approve`，对不上或联系不上就 `reject` 并写一句原因（只给审核的人看）。
+4. 通过以后 5 分钟内（浏览器缓存）app 上就能看到「店家提供」。如果后来发现不对，用 `revoke` 撤下。
+
+用户报告：`reports` 列出营业时间/电话不对的店和用户写的实际时间，对照后可以去 OpenStreetMap 上改正（或者等店主更正）；"永久关门"的店只会显示"待核实"，确认关门后去 OpenStreetMap 上改，app 的每日店铺列表会自动跟上。
+
+### 隐私说明（可以直接放进 app 的隐私页）
+
+- **用户报告**：不需要账号，不收姓名、邮箱、位置。存的是：店铺 id、报告种类、时间、"营业时间不对"时写的最多 80 字、app 随机生成的设备号的哈希。用途：让别人知道店可能没开或信息有误，帮我们改正店铺信息（合法利益）。"今天没开"保存 2 天，其他报告保存 90 天，到期自动删除。公开的只有过了门槛的汇总数字，从不公开设备号或写的字。没配置服务器的版本里，报告只存在你的手机上，"清除本机数据"会一起删掉。
+- **店家更正**：存的是更正内容、时间、按天加盐的 IP 哈希（只用于限流），以及你自愿留下的联系邮箱。邮箱只用于核实，审核通过或驳回时立即删除，最长保存 90 天。驳回的更正在驳回 30 天后删除；通过的更正内容（不含邮箱）公开显示在店铺页上，标明"店家提供"和日期。
+- **删除**：因为没有账号，我们没法确认哪条报告是你的；店主想删除已提交的更正，可以再提交一次并在备注里写明，或者用 app 里的"给我们提意见"。审核的人收到后用 `reject` 或 `revoke` 处理。
+
 ## 店家官网：定时抓取
 
 `src/sitefacts-job.js` 每晚去看有 `website` 的店家自己的网站，读出营业时间、电话、节假日休息或特别时间、「已关门 / 已搬家」的说法，写成 `/api/site-facts`（和 `veggie-map/data/site-facts.json` 同格式，app 有服务器时优先用它）。读页面的规则只有一份：服务器把下载到的页面交给 `veggie-map/tools/freshness/site_facts.py --extract`（Python 3.12+，和 `jobs/refresh.sh` 一样的依赖），所以和每周手动重建的结果完全一样。
@@ -286,6 +379,9 @@ app 这边：`veggie-map/js/store.js` 只在页面里有 `<meta name="veggie-api
 | `PRIM_DAILY_LIMIT` | `0` | 只用于 `ondemand`：我们自己的每日上限；0 表示不设 |
 | `PRIM_TIMEOUT_MS` | `5000` | 单站请求的超时 |
 | `FEEDBACK_PER_HOUR` / `CHECKS_PER_HOUR` / `DEPARTURES_PER_MINUTE` | `6` / `60` / `30` | 每个 IP 的限流 |
+| `REPORTS_PER_HOUR` / `REPORTS_PER_DEVICE_HOUR` | `30` / `10` | 用户报告每个 IP、每台设备每小时的上限 |
+| `OWNER_UPDATES_PER_DAY` | `3` | 店家更正每个 IP 每天的上限 |
+| `OVERRIDES_FILE` | `owner-overrides.json` | 审核通过的店家更正（相对于启动目录，和 `DB_PATH` 一样；审核脚本和服务器要用同一个） |
 | `CHECK_WINDOW_DAYS` | `90` | 回答的有效期，过期不再计数并删除 |
 | `FEEDBACK_RETENTION_DAYS` | `180` | 意见保存天数，过期删除 |
 | `APP_VERSION` | `0.1.0` | 健康检查里显示的版本 |
@@ -311,10 +407,11 @@ app 这边：`veggie-map/js/store.js` 只在页面里有 `<meta name="veggie-api
 
 ## 存了什么，存多久（GDPR）
 
-不收姓名、邮箱、电话、账号，也不用 cookie。数据库只有两张表：
+不收姓名、电话、账号，也不用 cookie；邮箱只有店主自愿留下、只用于核实的那一个（见「店家更正和用户报告」的隐私说明）。意见和核对用两张表：
 
 - `feedback`：店铺 id、问题选项、用户写的话、时间、app 版本、IP 哈希。IP 用当天（UTC）的盐做 HMAC-SHA-256，盐每天换，所以同一个 IP 在两天里的哈希毫无关系，没法跨天追踪；IP 原文从不写盘。存 `FEEDBACK_RETENTION_DAYS` 天（默认 180）后删除。
 - `checks`：店铺 id、问题、设备号哈希、回答、时间。设备号是 app 随机生成的，服务器只存它的 HMAC 哈希。这个哈希不按天换，因为"两台不同设备"的规则要在整个时间窗口内认出同一台设备。超过 `CHECK_WINDOW_DAYS`（默认 90 天）删除。
+- `reports`、`owner_updates`：见「店家更正和用户报告」。
 - 限流计数只在内存里，重启就没了。
 - 服务器启动时和每 6 小时自动删一次过期数据。
 
