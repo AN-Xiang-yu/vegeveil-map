@@ -49,7 +49,8 @@ import { EAT_MINUTES, homeDeadline, resolveMoment, timetableCheck } from './serv
  *   facts: Fact[], score: {total: number, parts: import('./score.js').ScoreParts}, info: number}} Plan One plan.
  * @typedef {{status: 'ok' | 'empty' | 'outside', intent: Intent, moment: import('./service-day.js').Moment,
  *   check: import('./service-day.js').TimetableCheck, plans: Plan[], steps: Relaxation[], notices: string[],
- *   dropped: {closed: number, late: number, far: number}, places: string[], profile: Profile, timings: Record<string, number>}} PlanResult
+ *   dropped: {closed: number, late: number, far: number}, places: string[], profile: Profile, timings: Record<string, number>,
+ *   origin: Point}} PlanResult
  */
 
 /** At most this many candidates are routed in the batch. @type {number} */
@@ -170,6 +171,8 @@ export function factsOf(plan, about) {
   const caveats = [];
   /** @type {LeaveBy} */
   const leave = plan.leaveBy;
+  /* scheduled times only: said on every plan that rides or that claims a time to leave */
+  if (!plan.walkOnly || leave.status === 'ok') caveats.push('caveat.schedule');
   if (about.intent.home) {
     facts.push(fact('home.status', 'text', leave.status, 'gtfs', about.feed ? about.feed.published : ''));
     if (leave.status === 'ok') {
@@ -180,7 +183,6 @@ export function factsOf(plan, about) {
         facts.push(fact('home.arrive', 'time', plan.homeWay.arrive, 'gtfs', about.feed ? about.feed.published : ''));
         facts.push(fact('home.line', 'text', plan.homeWay.rides.map((ride) => ride.route.short), 'gtfs', about.feed ? about.feed.published : ''));
       }
-      caveats.push('caveat.schedule');
     }
     if (leave.noctilien || leave.status === 'none') caveats.push('caveat.noctilien');
   }
@@ -223,7 +225,7 @@ export async function makePlans(intent, input) {
   if (intent.ignored) notices.push('ignored');
   if (intent.party > 1) notices.push('party');
   /** @type {PlanResult} */
-  const base = { status: 'empty', intent, moment, check, plans: [], steps: [], notices, dropped: { closed: 0, late: 0, far: 0 }, places: [], profile, timings };
+  const base = { status: 'empty', intent, moment, check, plans: [], steps: [], notices, dropped: { closed: 0, late: 0, far: 0 }, places: [], profile, timings, origin: { lon: input.origin.lon, lat: input.origin.lat } };
   if (intent.outside) return { ...base, status: 'outside' };
   /** @type {Home[]} */
   const homes = intent.home ? input.homes.slice(0, intent.twoHomes ? 2 : 1) : [];
@@ -237,6 +239,7 @@ export async function makePlans(intent, input) {
   if (!input.origin.real) {
     if (centre) origin = centre;
     notices.push(centre ? 'originArea' : 'originCentre');
+    base.origin = { lon: origin.lon, lat: origin.lat };
   }
   /** @type {(venue: Venue) => number} */
   const estimate = (venue) => Math.max(moment.eatAt, moment.depart + estimateMinutes(metresBetween(origin, venue)));

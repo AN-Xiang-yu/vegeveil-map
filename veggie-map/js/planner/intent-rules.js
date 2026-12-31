@@ -131,7 +131,7 @@ export function clockTimes(text) {
   /** @type {Array<{at: number, minutes: number, end: number}>} */
   const found = [];
   /** @type {RegExp} */
-  const zh = /(凌晨|早上|上午|中午|下午|晚上|今晚|夜里|半夜)?\s*(\d{1,2}|十[一二]?|[一二两三四五六七八九十])\s*[点點:：]\s*(半|一刻|\d{1,2}(?:\s*分)?)?/g;
+  const zh = /(凌晨|早上|上午|中午|下午|晚上|今晚|夜里|半夜)?\s*(\d{1,2}|十[一二]?|[一二两三四五六七八九十])\s*[点點:：]\s*(半|一刻|\d{1,2}(?:\s*分)?)?(?!\d|\s*(?:am|pm|a\.m|p\.m))/g;
   for (const match of text.matchAll(zh)) {
     /** @type {number} */
     let hour = numberOf(match[2]);
@@ -168,6 +168,10 @@ export function clockTimes(text) {
     const hour = Number(match[1]);
     if (hour > 24) continue;
     found.push({ at: match.index || 0, minutes: (hour % 24) * 60 + Number(match[2]), end: (match.index || 0) + match[0].length });
+  }
+  for (const match of text.matchAll(/minuit|midnight|午夜|半夜十二点|半夜12点/g)) {
+    if (found.some((item) => item.at <= (match.index || 0) && item.end > (match.index || 0))) continue;
+    found.push({ at: match.index || 0, minutes: 0, end: (match.index || 0) + match[0].length });
   }
   found.sort((a, b) => a.at - b.at);
   /** @type {RegExp} */
@@ -221,6 +225,16 @@ export function arrInText(text) {
   /** @type {RegExpMatchArray | null} */
   const zh = text.match(/(?:巴黎)?\s*(\d{1,2})\s*区/);
   if (zh && Number(zh[1]) >= 1 && Number(zh[1]) <= 20) return Number(zh[1]);
+  /** @type {RegExpMatchArray | null} */
+  const zhWord = text.match(/(?:第)?([一二三四五六七八九十]{1,3})\s*区/);
+  if (zhWord) {
+    /** @type {number} */
+    const n = chineseNumber(zhWord[1]);
+    if (n >= 1 && n <= 20) return n;
+  }
+  /** @type {RegExpMatchArray | null} */
+  const paris = text.match(/paris\s+(\d{1,2})(?![\d:h])/i);
+  if (paris && Number(paris[1]) >= 1 && Number(paris[1]) <= 20) return Number(paris[1]);
   for (const match of text.matchAll(/(?<![\d,.:])(\d{1,2}|750\d\d|75116)\s*(er|ere|eme|e|th|st|nd|rd|arr|arrt|arrondissement)?(?![a-z0-9])/g)) {
     if (!match[2] && !/^75/.test(match[1])) continue;
     /** @type {number} */
@@ -228,6 +242,22 @@ export function arrInText(text) {
     if (arr >= 1 && arr <= 20) return arr;
   }
   return 0;
+}
+
+/**
+ * Read a Chinese number from one to twenty-nine (一, 十二, 二十).
+ * @param {string} word The characters.
+ * @returns {number} The number, or 0 when it is not one.
+ */
+export function chineseNumber(word) {
+  /** @type {string} */
+  const digits = '一二三四五六七八九';
+  if (word === '十') return 10;
+  /** @type {RegExpMatchArray | null} */
+  const match = word.match(/^([一二三四五六七八九])?(十)?([一二三四五六七八九])?$/);
+  if (!match || (!match[2] && match[1] && match[3])) return 0;
+  if (!match[2]) return digits.indexOf(match[1] || match[3]) + 1;
+  return (match[1] ? digits.indexOf(match[1]) + 1 : 1) * 10 + (match[3] ? digits.indexOf(match[3]) + 1 : 0);
 }
 
 /**
@@ -361,7 +391,9 @@ export function parseIntent(raw, context = {}) {
   if (area.kind === 'near' && context.stations) {
     /** @type {NamedPoint | null} */
     const station = longestName(text, context.stations, stationKeys, 5);
-    if (station && !(park && foldWord(park.name).includes(foldWord(station.name)))) area = { kind: 'station', name: station.name, lon: station.lon, lat: station.lat, label: station.name };
+    /* a station named inside a park's name ("République" in "Parc de la République") is the station unless the
+       park's whole name is written */
+    if (station && !(park && foldWord(park.name).includes(foldWord(station.name)) && hasWord(text, foldWord(park.name)))) area = { kind: 'station', name: station.name, lon: station.lon, lat: station.lat, label: station.name };
   }
   /** @type {boolean} */
   const parkWords = /公园|走走|散步|遛弯|逛逛|(?<![a-z])parc(?![a-z])|jardin|balade|promenade|(?<![a-z])park(?![a-z])|garden|stroll/.test(text);
@@ -405,7 +437,7 @@ export function parseIntent(raw, context = {}) {
   /** @type {RegExpMatchArray | null} */
   const people = text.match(/(\d{1,2}|[一二两三四五六七八九十俩])\s*(?:个)?\s*(?:人|位)|(?<!\d)(\d{1,2})\s*(?:personnes?|pers|people|persons|guests)/);
   if (people) party = numberOf(people[1] || people[2]) || 1;
-  if (/两个人|两人|俩人|二人|我们俩|咱俩|a deux|pour deux|for two|we both|both of us|nous deux|two of us|en couple|avec (ma|mon) (copine|copain|ami|amie|partenaire|femme|mari)|with my (partner|girlfriend|boyfriend|wife|husband|friend)/.test(text)) party = Math.max(party, 2);
+  if (/两个人|两人|俩人|二人|我们俩|咱俩|a deux|pour deux|for two|we both|both of us|nous deux|two of us|en couple|avec (ma|mon) (copine|copain|ami|amie|partenaire|femme|mari)|with my (partner|girlfriend|boyfriend|wife|husband|friend)|和朋友|跟朋友|和同事|跟同事|和家人|with a friend|with friends|avec (un|une|des) (ami|amie|amis|amies|collegue|collegues)/.test(text)) party = Math.max(party, 2);
   if (party === 1 && !people) guessed.push('party');
 
   /* going home */
