@@ -3,11 +3,12 @@
  * (js/ui/fresh.js), with its actions (保存, 分享, 给店员看, 怎么去) and the way there (js/ui/venue-nav.js).
  * The app has no ratings, sample reviews or booking flow: a page only shows what the venue's own listing says.
  */
-import { state, subscribe, toggleIn, venueOf } from '../store.js';
+import { state, subscribe, toggleIn, venueOf, distanceOf } from '../store.js';
+import { routeMode } from '../nav.js';
 import { registerScreen, openOverlay, hideVenue, toast } from '../shell.js';
 import { html, raw, mount, qs, on, reducedMotion } from '../dom.js';
 import { icon } from '../icons.js';
-import { realPageMarkup, drawRealFit, drawRealOpen, realShareText } from './venue-real.js';
+import { realPageMarkup, drawRealFit, drawRealOpen, realShareText, realAddress } from './venue-real.js';
 import { startNav, stopNav, pauseNav } from './venue-nav.js';
 import { newPlacePageMarkup, newPlaceShareText } from './fresh.js';
 import { t } from '../i18n.js';
@@ -33,20 +34,11 @@ let active = false;
 /** @type {boolean} */
 let stale = false;
 
-/** True while the page on screen was drawn as a spotlight (wantsSpotlight()). @type {boolean} */
-let spotlit = false;
-
 /** @type {string | null} */
 let drawnId = null;
 
 /** @type {import('../store.js').Profile | null} */
 let drawnProfile = null;
-
-/** True while the evidence strip of a spotlight look is seen (watchProof()). @type {boolean} */
-let proofInView = true;
-
-/** @type {IntersectionObserver | null} */
-let proofWatch = null;
 
 /**
  * Play the one-shot pop of an element that was just chosen or whose number just changed.
@@ -80,71 +72,6 @@ function drawMine(venue) {
   if (!root) return;
   drawnProfile = state.profile;
   drawRealFit(root, venue);
-  syncPill();
-}
-
-/**
- * Show or hide the pill of the sticky top row (the diet level). A spotlight look shows it only while the evidence
- * strip is scrolled out of view; the plain looks always show it.
- * @returns {void}
- */
-function syncPill() {
-  /** @type {HTMLElement | null} */
-  const pill = root ? qs('[data-part="fit"]', root) : null;
-  if (!pill || !venueOf(drawnId)) return;
-  pill.hidden = spotlit && proofInView;
-}
-
-/**
- * Watch the evidence strip of a spotlight look, so the top row can show the match pill once the strip scrolls away
- * or lies mostly under the dock (on a short phone the action row comes first and pushes the strip down there). The
- * strip counts as seen while at least half of it shows between the sticky top row and the dock. Replaces the watcher
- * of the page drawn before.
- * @returns {void}
- */
-function watchProof() {
-  if (proofWatch) proofWatch.disconnect();
-  proofWatch = null;
-  proofInView = true;
-  /** @type {HTMLElement | null} */
-  const strip = root ? qs('.venue-proof', root) : null;
-  /** @type {Element | null} */
-  const body = root ? root.closest('#panel-body') : null;
-  if (!strip || typeof IntersectionObserver !== 'function') return;
-  proofWatch = new IntersectionObserver((entries) => {
-    /** @type {IntersectionObserverEntry | undefined} */
-    const last = entries[entries.length - 1];
-    if (!last) return;
-    proofInView = last.isIntersecting && last.intersectionRatio >= 0.5;
-    syncPill();
-  }, { root: body, rootMargin: `-44px 0px -${dockCover(body)}px 0px`, threshold: [0, 0.5] });
-  proofWatch.observe(strip);
-}
-
-/**
- * Measure how far the floating dock of the phone layout covers the foot of the panel body.
- * @param {Element | null} body The panel body (#panel-body).
- * @returns {number} The covered height in whole pixels; 0 when the dock sits beside or below the body.
- */
-function dockCover(body) {
-  /** @type {HTMLElement | null} */
-  const dock = document.getElementById('dock');
-  if (!body || !dock || dock.hidden) return 0;
-  /** @type {DOMRect} */
-  const box = body.getBoundingClientRect();
-  /** @type {DOMRect} */
-  const bar = dock.getBoundingClientRect();
-  if (bar.right <= box.left || bar.left >= box.right || bar.top >= box.bottom || bar.bottom <= box.top) return 0;
-  return Math.max(0, Math.ceil(box.bottom - bar.top));
-}
-
-/**
- * Tell whether the active look draws the venue page as a spotlight (its --venue-spotlight token is 1, as in 果冻跳跳):
- * the evidence that decides (how many dishes fit, the rating, the walk) leads in large type under the name.
- * @returns {boolean} True for a spotlight look.
- */
-function wantsSpotlight() {
-  return getComputedStyle(document.documentElement).getPropertyValue('--venue-spotlight').trim() === '1';
 }
 
 /**
@@ -191,16 +118,12 @@ function render() {
   stale = false;
   if (!venue) {
     stopNav();
-    if (proofWatch) proofWatch.disconnect();
-    proofWatch = null;
     mount(root, missingMarkup());
     return;
   }
-  spotlit = wantsSpotlight();
-  mount(root, venue.source === 'overture' ? newPlacePageMarkup(venue) : realPageMarkup(venue, spotlit));
+  mount(root, venue.source === 'overture' ? newPlacePageMarkup(venue) : realPageMarkup(venue));
   placeActions();
   startNav(root, venue);
-  watchProof();
   drawMine(venue);
   syncSaved();
 }
@@ -226,13 +149,11 @@ function placeActions() {
 }
 
 /**
- * Follow the window into or out of the short-phone size: move the action row and watch the evidence strip again,
- * since the dock's cover of the panel changes with the window.
+ * Follow the window into or out of the short-phone size: move the action row.
  * @returns {void}
  */
 function onShortPhone() {
   placeActions();
-  watchProof();
 }
 
 /**
@@ -273,6 +194,23 @@ function share(venue) {
     else navigator.clipboard.writeText(text).then(copied, refused);
   } catch (error) {
     refused();
+  }
+}
+
+/**
+ * Copy the address of a venue, from a click; a refusal says so in a toast.
+ * @param {Venue} venue The venue.
+ * @returns {void}
+ */
+function copyAddress(venue) {
+  /** @type {string} */
+  const text = venue.source === 'overture' ? '' : realAddress(venue);
+  if (!text) return;
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) toast(t('share.refused'));
+    else navigator.clipboard.writeText(text).then(() => toast(t('venue.copied')), () => toast(t('share.refused')));
+  } catch (error) {
+    toast(t('share.refused'));
   }
 }
 
@@ -356,13 +294,16 @@ function runAction(act, button) {
     button.focus({ preventScroll: true }); /* a browser that does not focus a clicked button still gets the focus back here */
     openOverlay('card');
   } else if (act === 'go') {
-    /* the 步行 tile opens 怎么去 on its walking tab and brings its heading up */
+    /* 路线 shows 怎么去 on walking under about 2 km, on public transport beyond (routeMode), and brings it up */
     /** @type {HTMLElement | null} */
-    const walkTab = root ? qs('[data-nav="tab"][data-tab="walk"]', root) : null;
-    if (walkTab && walkTab.getAttribute('aria-pressed') !== 'true') walkTab.click();
+    const box = root ? qs('[data-part="nav-box"]', root) : null;
+    if (box) box.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    /** @type {HTMLElement | null} */
+    const tab = root ? qs(`[data-nav="tab"][data-tab="${routeMode(distanceOf(venue).meters)}"]`, root) : null;
+    if (tab && tab.getAttribute('aria-pressed') !== 'true') tab.click();
     bringUp('#nav-title');
-  } else if (act === 'menu') bringUp('#venue-mine-title');
-  else if (act === 'reviews') bringUp('#venue-reviews-title');
+  } else if (act === 'copy-address') copyAddress(venue);
   else if (act === 'share') share(venue);
   else if (act === 'save') {
     /** @type {boolean} */
@@ -437,6 +378,8 @@ function onState(keys) {
   const venue = venueOf(drawnId);
   if (!venue || drawnId !== state.selectedId) return;
   if (keys.has('profile') || keys.has('mine')) drawMine(venue);
+  /* a position read after the page was drawn (a deep link) changes the walk of the open line */
+  if (keys.has('here') && root) drawRealOpen(root, venue);
   if (keys.has('saved')) syncSaved();
 }
 
@@ -452,31 +395,11 @@ function onMinute() {
 }
 
 /**
- * After a change of look, draw the page again when the new look draws the head differently (spotlight or plain):
- * at once when the page is on screen, else the next time it is shown.
- * @returns {void}
- */
-function onTheme() {
-  if (!root || !drawnId || wantsSpotlight() === spotlit) return;
-  if (!active) {
-    stale = true;
-    return;
-  }
-  /** @type {boolean} */
-  const hadFocus = root.contains(document.activeElement);
-  render();
-  /** @type {HTMLElement | null} */
-  const title = qs('h1', root);
-  if (hadFocus && title) title.focus({ preventScroll: true });
-}
-
-/**
  * Register the venue screen.
  * @returns {void}
  */
 export function init() {
   subscribe(onState);
-  document.addEventListener('vm:theme', onTheme);
   document.addEventListener('vm:minute', onMinute);
   registerScreen('venue', { mount: mountVenue, show, hide });
   SHORT_PHONE.addEventListener('change', onShortPhone);

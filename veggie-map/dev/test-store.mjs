@@ -394,7 +394,7 @@ check('every look sets the tokens of the centre key 忌口卡', lookNames.every(
 check('the dock draws the centre key 忌口卡 that opens the diet card', [/id="diet-card-key"/.test(shellSource), /'#diet-card-key'[^]*?openOverlay\('card'\)/.test(shellSource), /\.dock__mine \{/.test(readFileSync(path.join(ROOT, 'css/app.css'), 'utf8'))], [true, true, true]);
 /** @type {string} */
 const venueSource = readFileSync(path.join(ROOT, 'js/ui/venue-real.js'), 'utf8');
-check('the venue page has 给店员看 and no longer the zero-match link', [venueSource.includes('data-act="card">${raw(icon(\'dietcard\', { size: 18 }))}${t(\'venue.showStaff\')}'), venueSource.includes('给服务员看我的忌口')], [true, false]);
+check('the venue page has 路线, 给店员看 and no longer the zero-match link', [venueSource.includes('data-act="card">${raw(icon(\'dietcard\', { size: 18 }))}${t(\'venue.showStaff\')}'), venueSource.includes('data-act="go"'), venueSource.includes('给服务员看我的忌口')], [true, true, false]);
 /** @type {string} */
 const mainSource = readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
 check('the dock has 地图 and 我的 only: no feed, meet-ups, booking or 3D module is loaded', [/const TABS = \[[^\]]*'(feed|meet)'/.test(shellSource), ['feed', 'meetups', 'booking', 'viewer3d'].filter((name) => mainSource.includes(`./ui/${name}.js`))], [false, []]);
@@ -587,18 +587,18 @@ const pasta = /** @type {import('../js/store.js').Venue} */ (store.venueOf('n697
 /** @type {string} */
 const pastaPage = String(page.realPageMarkup(pasta, false));
 check('信息核对于 shows exactly when OpenStreetMap has a check date', [daimantPage.includes('信息核对于'), pastaPage.includes(`信息核对于 ${pasta.osm && pasta.osm.checked}`)], [Boolean(daimant.osm && daimant.osm.checked), Boolean(pasta.osm && pasta.osm.checked)]);
-check('a real page names its facts, dates and credit', ['纯素店', '最后编辑于 2026-08-23', '© OpenStreetMap contributors', '我是店主', 'data-trust="feedback"', 'diet:vegan=only'].map((text) => daimantPage.includes(text)), [true, true, true, true, true, true]);
+check('a real page names its facts, dates and credit, all but the head behind 更多信息', ['纯素店', '最后编辑于 2026-08-23', '© OpenStreetMap contributors', '我是店主', 'data-trust="feedback"', '<details class="venue-more"', 'diet:vegan=only'].map((text) => daimantPage.includes(text)), [true, true, true, true, true, true, false]);
 /** @type {(text: string) => string} */
 const visibleText = (text) => text.replace(/<[^>]*>/g, ' ');
 check('a real page names OpenStreetMap only in its credit, and links there only for the licence', [visibleText(daimantPage + pastaPage).replace(/© OpenStreetMap contributors/g, '').match(/OpenStreetMap|OSM/g), [...(daimantPage + pastaPage).matchAll(/href="(https:\/\/www\.openstreetmap\.org[^"]*)"/g)].map((match) => match[1]).filter((href) => href !== 'https://www.openstreetmap.org/copyright')], [null, []]);
 check('a real page carries no invented content', ['评分', '条评价', '道菜', '3D', '问答', '关注', '粉丝', 'data-act="book"', 'data-act="view3d"', 'data-act="follow"', '★'].filter((text) => daimantPage.includes(text) || pastaPage.includes(text)), []);
 check('every outside link of a real page opens apart with rel=noopener', [...(daimantPage + pastaPage).matchAll(/<a [^>]*href="(https?:[^"]*)"[^>]*>/g)].every((match) => match[0].includes('rel="noopener"') && match[0].includes('target="_blank"')), true);
-check('a place with a website and a phone gets both, worded as taking bookings when it is tagged so', [page.contactLinks(pasta).map((link) => [link.label, link.web]), pastaPage.includes('接受订位 · 看官网')], [[['接受订位 · 看官网', true]].concat(pasta.osm && pasta.osm.phone ? [['接受订位 · 打电话', false]] : []), true]);
-check('a place without a reservation tag gets plain contact actions and never a booking', [page.contactLinks(daimant).map((link) => link.label), daimantPage.includes('订位</a>'), /data-act="book"|一键订位|立即预订/.test(daimantPage + pastaPage)], [['看官网'].concat(daimant.osm && daimant.osm.phone ? ['打电话'] : []), false, false]);
+check('a place that takes bookings still gets plain 官网 and 电话, never booking words', [page.contactLinks(pasta).map((link) => [link.label, link.web]), pastaPage.includes('订位')], [[['官网', true]].concat(pasta.osm && pasta.osm.phone ? [['电话', false]] : []), false]);
+check('a place without a reservation tag gets plain contact actions and never a booking', [page.contactLinks(daimant).map((link) => link.label), daimantPage.includes('订位</a>'), /data-act="book"|一键订位|立即预订/.test(daimantPage + pastaPage)], [['官网'].concat(daimant.osm && daimant.osm.phone ? ['电话'] : []), false, false]);
 check('a place with neither website nor phone gets no contact action', page.contactLinks(realVenue({ id: 'n40', website: '', phone: '' })), []);
-check('a call is a tel: link of the listed number', page.contactLinks(realVenue({ id: 'n41', phone: '+33 1 86 90 50 92' })), [{ href: 'tel:+33186905092', label: '打电话', web: false }]);
-check('给店员看 leads unless the place takes bookings by its own website or phone', [page.cardLeads(daimant), page.cardLeads(pasta)], [true, false]);
-check('the reviews section says there are none yet and offers the feedback dialog, never a star or a reviewer', [String(page.reviewsMarkup()).includes('这家店还没有评价。'), String(page.reviewsMarkup()).includes('data-trust="feedback"'), /★|分（|条评价|data-act="write"/.test(daimantPage)], [true, true, false]);
+check('a call is a tel: link of the listed number', page.contactLinks(realVenue({ id: 'n41', phone: '+33 1 86 90 50 92' })), [{ href: 'tel:+33186905092', label: '电话', web: false }]);
+check('给店员看 leads unless the tags settle the diet and nothing is avoided (then 路线 leads)', [page.cardLeads(daimant), page.cardLeads(optionsPlace)], [store.state.profile.avoid.length > 0 || store.dietFit(daimant).level !== 'fits', true]);
+check('no reviews section and no empty state: one 信息不对？ button, never a star or a reviewer', [daimantPage.includes('还没有评价'), daimantPage.includes('信息不对？'), /★|分（|条评价|data-act="write"/.test(daimantPage)], [false, true, false]);
 /** @type {import('../js/store.js').Profile} */
 const profileBefore = store.state.profile;
 /** @type {import('../js/store.js').Venue[]} */
@@ -622,12 +622,12 @@ for (const profile of [plainVegan, plainOvoLacto, { base: 'lacto', avoid: [] }, 
 }
 check('the means line is true for every kind×level pair', [meansWrong, [...meansPairs].sort()], [[], ['options×ask', 'options×no', 'vegan×fits', 'vegetarian×ask', 'vegetarian×check', 'vegetarian×fits', 'vegetarian×no']]);
 store.set({ profile: plainVegan });
-check('the head says the fit before any scrolling, and 给店员看 steps back where nothing fits', [page.headFitText(optionsVeganNo, store.dietFit(optionsVeganNo)), page.cardLeads(optionsVeganNo), page.headFitText(vegPlace, store.dietFit(vegPlace))], ['你吃纯素：标注说这家没有纯素的菜', false, '你吃纯素：蛋奶要问店员']);
+check('the head says the fit in one sentence, and 给店员看 steps back where nothing fits', [page.dietSentence(optionsVeganNo, store.dietFit(optionsVeganNo)), page.cardLeads(optionsVeganNo), page.dietSentence(vegPlace, store.dietFit(vegPlace)), page.dietSentence(veganPlace, store.dietFit(veganPlace))], [store.dietFit(optionsVeganNo).short, false, '蛋奶要问店员', '✓ 合你的吃法']);
 /** @type {import('../js/store.js').Venue} */
 const bonne = /** @type {import('../js/store.js').Venue} */ (store.venueOf('w78493947'));
 /** @type {string} */
 const bonnePage = String(page.realPageMarkup(bonne, true));
-check('conflicting diet tags are shown raw and keep the place from fitting outright', [bonne.kind, bonne.osm && bonne.osm.dietOther, store.dietFit(bonne).level, bonnePage.includes('diet:pescetarian=only'), page.fitMeans(bonne, store.dietFit(bonne)).includes('吃荤')], ['vegan', 'diet:pescetarian=only', 'check', true, true]);
+check('conflicting diet tags keep the place from fitting outright and are said in words', [bonne.kind, bonne.osm && bonne.osm.dietOther, store.dietFit(bonne).level, page.dietSentence(bonne, store.dietFit(bonne)).startsWith('素食标注互相矛盾'), page.fitMeans(bonne, store.dietFit(bonne)).includes('吃荤')], ['vegan', 'diet:pescetarian=only', 'check', true, true]);
 check('the diet words are one per level: no 全素 anywhere on a real page', [daimantPage, pastaPage, bonnePage, String(page.realPageMarkup(vegPlace, true))].some((text) => text.includes('全素')), false);
 store.set({ profile: profileBefore });
 check('the share text of a real place is name, address and its own website', page.realShareText(daimant), 'Daimant Saint-Honoré · 24-26 Place du Marché Saint-Honoré，75001，巴黎 1 区 · https://www.daimant.co/daimant-saint-honore.html');
@@ -685,7 +685,7 @@ check('trust: answers are a persisted key, handed over in a snapshot', store.sna
 const checkedPage = String(page.realPageMarkup(daimant, true));
 check('trust: the page has the check with its one-tap reports, says reports stay on this phone without a server, and has the small owner link', ['还开着吗？还是素的吗？', '只存在这台手机上', 'data-report="closed_today"', 'data-report="veg_yes"', 'data-report="veg_no"', 'data-report="more"', 'data-owner="open"', 'data-part="trust-dates"', 'data-trust="answer"'].map((word) => checkedPage.includes(word)), [true, true, true, true, true, true, true, true, false]);
 check('trust: the page never shows a count of other people', /\d+ 人确认过|\d+ 位用户|\d+ 人说/.test(checkedPage), false);
-check('trust: the 给我们提意见 button is in the reviews section (and in the sheet behind 更多)', (checkedPage.match(/data-trust="feedback"/g) || []).length, 1);
+check('trust: one 信息不对？ button (and the sheet behind 更多)', (checkedPage.match(/data-trust="feedback"/g) || []).length, 1);
 check('feedback: a note keeps known issues once in order, trims and cuts its texts', store.feedbackEntry({ venueId: 'n1', name: '  Daimant ', issues: ['other', 'hours', 'hours', 'prices', 3], note: ` ${'x'.repeat(600)} `, at: 't' }), { venueId: 'n1', name: 'Daimant', issues: ['hours', 'other'], note: 'x'.repeat(500), at: 't' });
 check('feedback: a note that says nothing is refused', [store.feedbackEntry({ venueId: 'n1', issues: [], note: '  ' }), store.feedbackEntry('hours'), store.feedbackEntry(null), store.addFeedback([], { venueId: 'n1', issues: ['prices'] })], [null, null, null, null]);
 check('feedback: a note about the app has no place, and a new place of Overture keeps its id', [store.feedbackEntry({ note: '看不懂' }), store.feedbackEntry({ venueId: 'ovt:aa814f2f', issues: ['closed'] }).venueId], [{ venueId: '', name: '', issues: [], note: '看不懂', at: '' }, 'ovt:aa814f2f']);

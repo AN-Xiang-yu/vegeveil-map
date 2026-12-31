@@ -7,8 +7,8 @@
   the same jelly in miniature (the chosen filter chips, the thumb of the 地图/列表 switch and the evidence tiles of
   the venue page: a see-through green with a soft inner highlight); large panels, the dock and text backgrounds stay
   plain. When a venue is chosen its pin lands with a short squash (--pin-land-time) and the real route from 我 is drawn
-  on the map; the dotted hop arc of the first drafts is off (--map-hop: 0). The chosen venue's page leads with its evidence in large type
-  (--venue-spotlight). Everything else stays minimal, light and fresh green.
+  on the map; the dotted hop arc of the first drafts is off (--map-hop: 0).
+  Everything else stays minimal, light and fresh green.
 */
 :root {
   /* type */
@@ -169,7 +169,6 @@
   --map-dot-pending: #6c63d1; /* the hollow ring of a new place still to be confirmed (Overture), on the map, its chip and its tag */
   --map-route: #139455; /* the walking route on the map: a deeper green than the dots, so the way reads at a glance */
   --map-hop: 0; /* 1 = a dotted hop arc from 我 to the chosen venue (js/map-hop.js); 0 = none */
-  --venue-spotlight: 1; /* 1 = the venue page leads with its evidence in large type (js/ui/venue.js); 0 = the plain head */
   /* small jelly surfaces: a chosen filter chip, the 地图/列表 switch's thumb, the venue page's evidence tiles */
   --select-tint: rgba(62, 219, 138, 0.8); /* see-through green; the dark chip text stays above 9:1 on it */
   --select-face: radial-gradient(ellipse 46% 40% at 26% 20%, rgba(255, 255, 255, 0.66) 0, rgba(255, 255, 255, 0) 100%), radial-gradient(ellipse 78% 92% at 50% 44%, rgba(255, 255, 255, 0) 56%, rgba(11, 150, 80, 0.26) 100%);
@@ -195,16 +194,5 @@
   --map-label: #4e655a;
   --map-label-halo: #eef7f0;
   --map-nomatch: #9fb2a6;
-  /* the building model of a venue (js/ui/storefront.js): its walls, its top 3 m (the roof allowance) and roof,
-     its ground floor, the ground floor of the shop's facade, the neighbouring blocks, the round base, and the face of
-     the card it is drawn on (a layer over the paper; none = plain), and the outline of the venue's block */
-  --storefront-wall: #f5fdf8;
-  --storefront-roof: #c6dbd0;
-  --storefront-floor: #c4f3d8;
-  --storefront-shop: #3edb8a;
-  --storefront-context: #e3e8e5;
-  --storefront-ground: #e4f3e9;
-  --storefront-face: radial-gradient(ellipse 60% 42% at 24% 14%, rgba(255, 255, 255, 0.9) 0, rgba(255, 255, 255, 0) 100%), radial-gradient(ellipse 90% 90% at 50% 46%, rgba(255, 255, 255, 0) 58%, rgba(62, 219, 138, 0.16) 100%);
-  --storefront-outline: #0b7a45; /* the thin outline of the venue's block */
 }
 

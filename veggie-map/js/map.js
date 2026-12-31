@@ -3020,25 +3020,7 @@ function keepOutBoxes() {
     const r = local(el.getBoundingClientRect(), host);
     boxes.push({ left: r.left - CHROME_GAP, top: r.top - CHROME_GAP, right: r.right + CHROME_GAP, bottom: r.bottom + CHROME_GAP });
   }
-  return [...boxes, ...storefrontBoxes(host, CHROME_GAP)];
-}
-
-/* ---------- the 楼体 3D card (js/ui/storefront.js) ---------- */
-
-/**
- * Give the box of the 楼体 3D card in the map's top-right corner while it shows, so the selection and the name tags
- * keep off it as they keep off the map buttons.
- * @param {DOMRect} host The map container's box.
- * @param {number} gap Pixels to add around it.
- * @returns {Rect[]} No box, or the card's box in container pixels.
- */
-function storefrontBoxes(host, gap) {
-  /** @type {HTMLElement | null} */
-  const el = qs('.storefront');
-  if (!el || el.hidden || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') return [];
-  /** @type {DOMRect} */
-  const box = el.getBoundingClientRect();
-  return [{ left: box.left - host.left - gap, top: box.top - host.top - gap, right: box.right - host.left + gap, bottom: box.bottom - host.top + gap }];
+  return boxes;
 }
 
 /**
@@ -4179,7 +4161,7 @@ function chromeBoxes() {
     if (box.width <= 0 || box.height <= 0 || getComputedStyle(el).visibility === 'hidden') continue;
     boxes.push({ left: box.left - host.left, top: box.top - host.top, right: box.right - host.left, bottom: box.bottom - host.top });
   }
-  return [...boxes, ...storefrontBoxes(host, 0)];
+  return boxes;
 }
 
 /**

@@ -19,7 +19,6 @@ const MODULES = [
   './ui/owner.js',
   './ui/profile.js',
   './ui/me.js',
-  './ui/storefront.js',
 ];
 
 /**

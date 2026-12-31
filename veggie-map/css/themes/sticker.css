@@ -105,7 +105,6 @@
   --map-dot-pending: #4b47b5; /* the hollow ring of a new place still to be confirmed (Overture), on the map, its chip and its tag */
   --map-route: var(--accent); /* the walking route on the map */
   --map-hop: 0; /* 1 = a dotted hop arc from 我 to the chosen venue (js/map-hop.js); 0 = none */
-  --venue-spotlight: 0; /* 1 = the venue page leads with its evidence in large type; 0 = the plain head */
   --select-tint: var(--select-bg); /* the colour of a chosen filter chip and of the 地图/列表 switch's thumb (jelly: see-through green) */
   --select-face: none; /* a layer over that colour (jelly: a soft highlight and a denser rim); none = plain */
   --select-sheen: 0 0 0 0 transparent; /* inner light of those surfaces and of the evidence tiles, a box-shadow; transparent = none */
@@ -129,17 +128,6 @@
   --map-label: #5c6359;
   --map-label-halo: #eef3ea;
   --map-nomatch: #9aa39a;
-  /* the building model of a venue (js/ui/storefront.js): its walls, its top 3 m (the roof allowance) and roof,
-     its ground floor, the ground floor of the shop's facade, the neighbouring blocks, the round base, and the face of
-     the card it is drawn on (a layer over the paper; none = plain), and the outline of the venue's block */
-  --storefront-wall: #ffffff;
-  --storefront-roof: #d4d4d4;
-  --storefront-floor: #ffe4de;
-  --storefront-shop: #ff4a2e;
-  --storefront-context: #e6e6e6;
-  --storefront-ground: #eaf0e6;
-  --storefront-face: none;
-  --storefront-outline: #141414; /* the thin outline of the venue's block */
 
   /* pins and markers */
   --pin-vegan: #3ddc84;

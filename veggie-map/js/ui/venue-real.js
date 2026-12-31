@@ -1,16 +1,14 @@
 /**
- * The venue page of a real place (OpenStreetMap). It shows only what OpenStreetMap says: name, kind and diet tags,
- * cuisine, address, opening hours, website, phone and a few tags (takeaway, wheelchair, outdoor seating, reservation),
- * with the date of the last edit. There is no rating, sample review, photo or booking flow: where a feature would need
- * data that does not exist, the page says so and offers the real next step (the diet card for the waiter, the
- * place's own website, a call, a note to us). The reviews section says plainly that there are none yet.
+ * The venue page of a real place (OpenStreetMap). One screen, one primary action: the name, one diet sentence, one
+ * line with the open state and the walk, then 路线 · 电话 · 给店员看 (收藏 and 分享 as small icons). Everything else
+ * is behind one 更多信息 disclosure. There is no rating, sample review, photo or booking flow.
  * js/ui/venue.js draws the page and handles its buttons; this module builds the markup.
  */
-import { data, state, openState, distanceOf, formatMeters, FAR_WALK, walkFact, walkNote, wayWord, minutesLeft, dietFit, RESERVES, nowParis, unknownOfBase } from '../store.js';
+import { data, state, openState, distanceOf, FAR_WALK, minutesLeft, dietFit, nowParis, unknownOfBase, hereIsReal } from '../store.js';
 import { html, raw, mount, qs } from '../dom.js';
 import { icon } from '../icons.js';
-import { KIND, CAT, BASE, profileLine, realKindLabel, osmWord, webLink, placeLabel, cuisineWords } from '../labels.js';
-import { t, tn, currentLang, listSep, formatMinutes } from '../i18n.js';
+import { KIND, CAT, profileLine, realKindLabel, webLink, placeLabel, cuisineWords, wayWords } from '../labels.js';
+import { t, tn, listSep } from '../i18n.js';
 import { weekRows } from '../osm-hours.js';
 import { eatCount, eatWords, menuCountOf } from '../store.js';
 import { factAge, factAgeText, closureSignal, STALE_MONTHS } from '../trust.js';
@@ -55,26 +53,6 @@ export function fitMeans(venue, fit) {
   if (fit.level === 'no') return t('real.means.optNo');
   if (fit.level === 'ask' && fit.veganListed && state.profile.base === 'vegan') return t('real.means.optVegan', { few: factsOf(venue).vegan === 'limited' ? t('real.few') : '' });
   return t('real.means.opt');
-}
-
-/**
- * Say in a short line, under the kind tag of the head, how the place meets the profile's base diet, so the most
- * useful fact shows before any scrolling.
- * @param {Venue} venue A real venue.
- * @param {DietFit} fit Its fit for the profile.
- * @returns {string} For example "你吃纯素：标注说这家没有纯素的菜".
- */
-export function headFitText(venue, fit) {
-  /** @type {string} */
-  const base = (BASE[state.profile.base] || BASE['ovo-lacto']).label;
-  /** @type {string} */
-  let words = t('real.head.default');
-  if (factsOf(venue).dietOther && venue.kind !== 'options') words = t('real.head.conflict');
-  else if (fit.level === 'fits') words = state.profile.avoid.length ? t('real.head.fitsAvoid') : t('real.head.fits');
-  else if (fit.level === 'no') words = t('real.head.no');
-  else if (fit.level === 'check') words = t('real.head.check', { unknown: unknownOfBase(state.profile.base) });
-  else if (fit.veganListed && state.profile.base === 'vegan') words = t('real.head.vegan', { few: factsOf(venue).vegan === 'limited' ? t('real.few') : '' });
-  return t('real.head.line', { base, words });
 }
 
 /**
@@ -141,91 +119,28 @@ function outWords(what) {
 }
 
 /**
- * Give the contact actions of a real venue, the only actions the app offers instead of a booking: its own website
- * when the listing has one, a call when it has a phone number, otherwise nothing. When the listing says the place
- * takes bookings (reservation yes, recommended or required) the words say so ("接受订位 · 看官网"), never that the
- * app or the website books anything. This app never books or confirms a table itself.
+ * Give the contact actions of a real venue: its own website when the listing has one, a call when it has a phone
+ * number, otherwise nothing. They are named plainly (官网, 电话): this app never books or confirms a table itself.
  * @param {Venue} venue A real venue.
  * @returns {ContactLink[]} The website first, then the call; empty when the listing has neither.
  */
 export function contactLinks(venue) {
   /** @type {OsmFacts} */
   const facts = factsOf(venue);
-  /** @type {boolean} */
-  const books = RESERVES.includes(facts.reservation);
   /** @type {ContactLink[]} */
   const links = [];
   /** @type {string} */
   const site = webLink(facts.website);
-  if (site) links.push({ href: site, label: t(books ? 'real.book.web' : 'real.contact.web'), web: true });
+  if (site) links.push({ href: site, label: t('real.contact.web'), web: true });
   /** @type {string} */
   const tel = telLink(facts.phone);
-  if (tel) links.push({ href: tel, label: t(books ? 'real.book.tel' : 'real.contact.tel'), web: false });
+  if (tel) links.push({ href: tel, label: t('real.contact.tel'), web: false });
   return links;
 }
 
 /**
- * Tell whether the listing says the place takes bookings and gives a way to reach it.
- * @param {Venue} venue A real venue.
- * @returns {boolean} True when a contact action stands for the booking (it then carries the primary weight).
- */
-function bookable(venue) {
-  return RESERVES.includes(factsOf(venue).reservation) && contactLinks(venue).length > 0;
-}
-
-/**
- * Give the big value of the 素食程度 cell: the kind as OpenStreetMap tags it, the same for every profile.
- * @param {Venue} venue A real venue.
- * @returns {string} 纯素, 素食, 有素食选项 or 素食选项有限: the same words as the list and the chips.
- */
-function dietValue(venue) {
-  if (venue.kind === 'vegan' || venue.kind === 'vegetarian') return KIND[venue.kind].label;
-  return venue.level === 'limited' ? t('kind.limitedShort') : t('kind.options');
-}
-
-/**
- * Give the value and the small line of the 营业 cell.
- * @param {Venue} venue A real venue.
- * @returns {{value: string, sub: string, open: boolean}} For example {value: '营业中', sub: '至 22:30'},
- *   {value: '已打烊', sub: '明天 12:00 开门'} or {value: '不详', sub: '只有文字说明'}.
- */
-function openCell(venue) {
-  /** @type {OpenState} */
-  const open = openState(venue);
-  if (open.holiday) return { value: t('real.cell.holiday'), sub: t('real.cell.holidaySub'), open: false };
-  if (open.unknown) return { value: t('real.cell.unknown'), sub: factsOf(venue).hoursRaw ? t('real.cell.textOnly') : t('real.cell.noRecord'), open: false };
-  if (open.open) return { value: t('real.cell.open'), sub: shortUntil(open.label), open: true };
-  return { value: t('real.cell.closed'), sub: open.label, open: false };
-}
-
-/**
- * Shorten an open label for the small line of the 营业 cell, whose value already says the place is open: "营业至 22:30"
- * becomes "至 22:30" ("jusqu’à 22:30" in French); any other label stays as it is.
- * @param {string} label The label of openState().
- * @returns {string} The small line.
- */
-function shortUntil(label) {
-  /** @type {string} */
-  const lead = t('open.until', { time: '' });
-  return label.startsWith(lead) ? t('open.untilShort', { time: label.slice(lead.length) }) : label;
-}
-
-/**
- * Build the inside of the walk cell of the evidence strip.
- * @param {Distance} distance The distance from where distances start (the user's position, else the centre of Paris).
- * @returns {string} Label, value and the small line.
- */
-function walkCell(distance) {
-  /** @type {{label: string, value: string, unit: string}} */
-  const walk = walkFact(distance);
-  return html`<span class="venue-proof__label"><span class="venue-proof__hop" aria-hidden="true">${raw(icon('walk', { size: 14 }))}</span>${walk.label}</span>${walk.value
-    ? html`<span class="venue-proof__value">${walk.value}<small> ${walk.unit}</small></span><span class="venue-proof__sub">${walkNote(distance).map((text, index) => html`${index ? ' ' : ''}<span class="venue-proof__bit">${text}</span>`)}</span>`
-    : html`<span class="venue-proof__value venue-proof__value--none">${t('real.cell.unknown')}</span>`}`;
-}
-
-/**
  * Tell whether OpenStreetMap has any hours for a real venue, readable or only as text: without any, the page leaves
- * the hours out (no 营业 tile, no open line, no 营业时间 section) instead of saying "不详".
+ * the hours out (no open state, no weekly hours) instead of saying "不详".
  * @param {Venue} venue A real venue.
  * @returns {boolean} True when the venue has opening hours in some form.
  */
@@ -234,48 +149,33 @@ function hasHours(venue) {
 }
 
 /**
- * Build the evidence strip of a spotlight look for a real venue: 素食程度 (a button to 按你的忌口), 营业 and 步行
- * (a filled button to 怎么去, the walking steps and public transport). There is no dish count and no rating: OpenStreetMap has neither.
+ * Write the one diet sentence of the head: how the place meets the profile, with what is left to ask, and the menu
+ * count when there is one. The details (what the tags mean, notes on each 忌口) are under 更多信息.
  * @param {Venue} venue A real venue.
- * @param {Distance} distance Its distance from where distances start (the user's position, else the centre of Paris).
- * @returns {string} The strip.
+ * @param {DietFit} fit Its fit for the profile.
+ * @returns {string} For example "✓ 合你的吃法 · 五辛要问店员", "有素食选项 · 哪几道要问店员", "以肉为主".
  */
-function proofMarkup(venue, distance) {
-  return html`
-    <div class="venue-proof${hasHours(venue) ? '' : ' venue-proof--two'}">
-      <button class="venue-proof__cell venue-proof__fit" type="button" data-act="menu" data-part="proof-fit"><span class="venue-proof__label">${t('real.proof.diet')}</span><span class="venue-proof__value${dietValue(venue).length >= (currentLang() === 'zh' ? 4 : 11) ? ' venue-proof__value--long' : ''}">${dietValue(venue)}</span><span class="venue-proof__sub">${t('real.proof.bySelf')}</span><span class="sr-only">${t('real.toMine')}</span></button>
-      ${hasHours(venue) ? html`<p class="venue-proof__cell" data-part="proof-open">${raw(openCellMarkup(venue))}</p>` : ''}
-      <button class="venue-proof__cell venue-proof__go venue-proof__route" type="button" data-act="go">${walkCell(distance)}<span class="venue-proof__cta" aria-hidden="true">${t('real.route')}${raw(icon('next', { size: 12 }))}</span><span class="sr-only">${t('real.routeSr')}</span></button>
-    </div>`;
+export function dietSentence(venue, fit) {
+  /** @type {string[]} */
+  const parts = [];
+  if (factsOf(venue).dietOther && venue.kind !== 'options') parts.push(t('real.sum.conflict'));
+  else if (fit.level === 'fits') parts.push(t('real.sum.fits'));
+  else if (fit.level === 'no') parts.push(fit.short);
+  else if (fit.level === 'check') parts.push(t('real.sum.check', { unknown: unknownOfBase(state.profile.base) }));
+  else parts.push(fit.veganListed && state.profile.base === 'vegan' ? t('real.sum.vegan') : t('real.sum.ask'));
+  if (fit.level !== 'no') {
+    if (state.profile.avoid.includes('allium')) parts.push(t('real.sum.allium'));
+    else if (state.profile.avoid.length) parts.push(t('real.sum.avoid'));
+  }
+  /** @type {import('../store.js').EatCount | null} */
+  const count = eatCount(venue);
+  if (count && count.n > 0) parts.push(eatWords(count));
+  return parts.join(' · ');
 }
 
 /**
- * Build the inside of the 营业 cell.
- * @param {Venue} venue A real venue.
- * @returns {string} Label, value and the small line.
- */
-function openCellMarkup(venue) {
-  /** @type {{value: string, sub: string, open: boolean}} */
-  const cell = openCell(venue);
-  return html`<span class="venue-proof__label"><span class="venue-proof__hop" aria-hidden="true">${raw(icon('clock', { size: 14 }))}</span>${t('real.cell.hours')}</span><span class="venue-proof__value${cell.open ? '' : ' venue-proof__value--none'}">${cell.value}</span><span class="venue-proof__sub">${cell.sub}</span>`;
-}
-
-/**
- * Write today's hours of a real venue, for the fact line of the head, with what makes them unusual.
- * @param {Venue} venue A real venue.
- * @returns {{times: string, note: string}} For example {times: '12:00–14:30、19:00–22:30', note: ''} or {times: '休息',
- *   note: '元旦'}; times is empty when the hours could not be read.
- */
-function todayHours(venue) {
-  /** @type {ParisNow} */
-  const now = nowParis();
-  /** @type {{days: string, times: string, from: number, to: number, note: string} | undefined} */
-  const row = venue.parsed ? weekRows(venue.parsed, now.date).find((entry) => entry.from <= now.day && now.day <= entry.to) : undefined;
-  return row ? { times: row.times, note: row.note } : { times: '', note: '' };
-}
-
-/**
- * Build the open line of the head: the state now, then today's hours.
+ * Build the one line of the head that says when and how far: the open state now ("营业中至 14:30", "明天 12:00
+ * 开门", a holiday's name first) and the walk from where distances start, the same origin as the route.
  * @param {Venue} venue A real venue.
  * @returns {string} The inside of the line.
  */
@@ -285,51 +185,50 @@ function openLineMarkup(venue) {
   /** @type {number} */
   const left = minutesLeft(venue);
   /** @type {string} */
-  const status = left ? tn('list.closesIn', left) : open.label;
-  if (open.unknown) {
-    /** @type {OsmFacts} */
-    const facts = factsOf(venue);
-    /** @type {boolean} */
-    const ask = Boolean(webLink(facts.website) || telLink(facts.phone));
-    /* unknown hours are a gap in the data, not an alarm: grey, never the red of a closed place */
-    return html`<span class="venue-head__unknown">${open.label}${ask ? t('real.askHours') : ''}</span>`;
+  const way = wayWords(distanceOf(venue), hereIsReal(), FAR_WALK);
+  /** @type {string} */
+  let status = '';
+  if (hasHours(venue)) {
+    if (open.unknown) {
+      /* unknown hours are a gap in the data, not an alarm: grey, never the red of a closed place */
+      status = html`<span class="venue-head__unknown">${open.label}</span>`;
+    } else {
+      /** @type {string} */
+      const words = left ? tn('list.closesIn', left) : open.label;
+      status = html`<b class="${open.open && !left ? 'venue-head__open' : 'venue-head__closed'}">${open.note ? `${open.note} · ` : ''}${words}</b>`;
+    }
   }
-  /** @type {{times: string, note: string}} */
-  const today = todayHours(venue);
-  return html`<b class="${open.open && !left ? '' : 'venue-head__closed'}">${status}</b>${today.times ? html` · ${today.note || t('day.today')} <span class="venue-nowrap">${today.times}</span>` : ''}`;
+  return html`${raw(status)}${status && way ? ' · ' : ''}${way}`;
 }
 
 /**
- * Build the head of a real venue's page: name; kind, cuisine and arrondissement; the evidence strip in a spotlight
- * look; the open state with today's hours; the distance in a plain look.
+ * Build the head of a real venue's page: the name with 收藏 and 分享 as small icons; one line with the kind, the cuisine and the place; the one diet
+ * sentence; the one line with the open state and the walk, and under it the one-line notice the venue's own site
+ * gives for a closure or special hours.
  * @param {Venue} venue A real venue.
- * @param {boolean} spotlit True for a spotlight look.
  * @returns {string} A header element.
  */
-function headMarkup(venue, spotlit) {
-  /** @type {Distance} */
-  const distance = distanceOf(venue);
-  /** @type {OsmFacts} */
-  const facts = factsOf(venue);
+function headMarkup(venue) {
   /** @type {string[]} */
   const line = [];
-  if (cuisineWords(venue, 3).length) line.push(cuisineWords(venue, 3).join(listSep()));
+  if (cuisineWords(venue, 2).length) line.push(cuisineWords(venue, 2).join(listSep()));
   else if (CAT[venue.cat]) line.push(CAT[venue.cat].label);
   if (placeLabel(venue)) line.push(placeLabel(venue));
   /** @type {string} */
   const mark = KIND[venue.kind] ? KIND[venue.kind].mark : 'options';
-  /** @type {string} */
-  const booking = facts.reservation === 'required' ? t('real.booking.required') : facts.reservation === 'recommended' ? t('real.booking.recommended') : '';
   return html`
     <header class="venue-head">
-      <h1 class="venue-head__name title-xl" tabindex="-1">${venue.name}</h1>
-      <p class="venue-head__line"><span class="tag tag--${mark}">${realKindLabel(venue)}</span><span>${line.join(' · ')}</span>${booking ? html`<span class="tag">${booking}</span>` : ''}</p>
+      <div class="venue-head__top">
+        <h1 class="venue-head__name title-xl" tabindex="-1">${venue.name}</h1>
+        <span class="venue-head__icons">
+          <button class="icon-btn icon-btn--soft venue-act" type="button" aria-pressed="false" data-act="save" aria-label="${t('venue.save')}"><span class="venue-act__icon">${raw(icon('heart', { size: 20, cls: 'venue-act__off' }))}${raw(icon('heart', { size: 20, fill: true, cls: 'venue-act__on' }))}</span><span class="sr-only" data-part="save-label">${t('venue.save')}</span></button>
+          <button class="icon-btn icon-btn--soft venue-act" type="button" data-act="share" aria-label="${t('venue.share')}"><span class="venue-act__icon">${raw(icon('share', { size: 20 }))}</span></button>
+        </span>
+      </div>
+      <p class="venue-head__line"><span class="tag tag--${mark}">${realKindLabel(venue)}</span><span>${line.join(' · ')}</span></p>
       <p class="venue-head__fit" data-part="head-fit"></p>
-      ${spotlit ? proofMarkup(venue, distance) : ''}
-      ${(spotlit && openState(venue).unknown) || !hasHours(venue) ? '' : html`<p class="venue-head__fact" data-part="open-line">${raw(openLineMarkup(venue))}</p>`}
+      <p class="venue-head__fact" data-part="open-line">${raw(openLineMarkup(venue))}</p>
       ${raw(siteNoticeMarkup(venue))}
-      ${datesMarkup(venue)}
-      ${!spotlit && Number.isFinite(distance.meters) ? html`<p class="venue-head__fact">${t('fresh.way', { direction: distance.direction, distance: formatMeters(distance.meters), walk: distance.minutes > FAR_WALK ? t('fresh.far') : t('fresh.walk', { minutes: formatMinutes(distance.minutes) }), how: wayWord(distance) })}</p>` : ''}
     </header>`;
 }
 
@@ -399,55 +298,37 @@ export function checkMarkup(venue) {
 }
 
 /**
- * Build the section of the community check, 还开着吗？还是素的吗？, with the one-tap reports inside; its last line
- * says where a report goes (this device only, or anonymously to the server).
- * @param {Venue} venue A real venue.
- * @returns {string} The section.
- */
-function checkSectionMarkup(venue) {
-  return html`
-    <section class="venue-section venue-check" aria-labelledby="venue-check-title">
-      <h2 class="section-title" id="venue-check-title" tabindex="-1">${t('real.check.title')}</h2>
-      <div data-part="trust-check">${raw(checkMarkup(venue))}</div>
-    </section>`;
-}
-
-/**
- * Tell whether 给店员看 is the main button of a real venue's page: when the place does not take bookings through a
- * contact action and the diet tags do not settle it for the profile (check or ask), or the profile avoids anything at
- * all; never when the listing says the place has nothing for the profile (no). That is the usual case: the listing
- * has no menu, so the card for the waiter is how a meal gets ordered.
+ * Tell whether 给店员看 is the main button of a real venue's page: when the diet tags do not settle it for the
+ * profile (check or ask), or the profile avoids anything at all; never when the listing says the place has nothing
+ * for the profile (no). That is the usual case: the listing has no menu, so the card for the waiter is how a meal
+ * gets ordered. Otherwise 路线 leads.
  * @param {Venue} venue A real venue.
  * @returns {boolean} True when the card button carries the primary weight.
  */
 export function cardLeads(venue) {
   /** @type {DietFit} */
   const fit = dietFit(venue);
-  /* where OpenStreetMap says the place cannot fit, the card is no longer the way to a meal there */
   if (fit.level === 'no') return false;
-  return !bookable(venue) && (fit.level !== 'fits' || state.profile.avoid.length > 0);
+  return fit.level !== 'fits' || state.profile.avoid.length > 0;
 }
 
 /**
- * Build the action row of a real venue: its website and a call when the listing has them (contactLinks; the first
- * carries the primary weight when the place takes bookings), 给店员看 always, then 收藏 and 分享.
+ * Build the action row of a real venue: 路线, 电话 when the listing has a number, 给店员看 (收藏 and 分享 are small
+ * icons next to the name). The website is under 更多信息.
  * @param {Venue} venue A real venue.
  * @returns {string} The row with the hidden panel for a failed copy.
  */
 function actionsMarkup(venue) {
-  /** @type {ContactLink[]} */
-  const links = contactLinks(venue);
+  /** @type {ContactLink | undefined} */
+  const call = contactLinks(venue).find((link) => !link.web);
   /** @type {boolean} */
-  const books = bookable(venue);
+  const card = cardLeads(venue);
   return html`
     <div class="venue-actions">
       <div class="venue-actions__main">
-        ${links.map((link, index) => html`<a class="btn${books && index === 0 ? ' btn--primary' : ''}" href="${link.href}" data-contact="${link.web ? 'web' : 'tel'}"${link.web ? raw(' target="_blank" rel="noopener"') : ''}>${raw(icon(link.web ? 'globe' : 'phone', { size: 18 }))}${link.label}${link.web ? outWords(t('fresh.site')) : ''}</a>`)}
-        <button class="btn${cardLeads(venue) ? ' btn--primary' : ''}" type="button" data-act="card">${raw(icon('dietcard', { size: 18 }))}${t('venue.showStaff')}</button>
-      </div>
-      <div class="venue-actions__more">
-        <button class="venue-act" type="button" aria-pressed="false" data-act="save"><span class="venue-act__icon">${raw(icon('heart', { size: 20, cls: 'venue-act__off' }))}${raw(icon('heart', { size: 20, fill: true, cls: 'venue-act__on' }))}</span><span data-part="save-label">${t('venue.save')}</span></button>
-        <button class="venue-act" type="button" data-act="share"><span class="venue-act__icon">${raw(icon('share', { size: 20 }))}</span>${t('venue.share')}</button>
+        <button class="btn${card ? '' : ' btn--primary'}" type="button" data-act="go" aria-controls="venue-nav-box" aria-expanded="false">${raw(icon('walk', { size: 18 }))}${t('real.route')}</button>
+        ${call ? html`<a class="btn" href="${call.href}" data-contact="tel">${raw(icon('phone', { size: 18 }))}${call.label}</a>` : ''}
+        <button class="btn${card ? ' btn--primary' : ''}" type="button" data-act="card">${raw(icon('dietcard', { size: 18 }))}${t('venue.showStaff')}</button>
       </div>
       <div class="venue-share" data-part="share" hidden>
         <p>${t('venue.share.failed')}</p>
@@ -458,8 +339,8 @@ function actionsMarkup(venue) {
 }
 
 /**
- * Build the inside of 按你的忌口: the profile line with 改忌口, how the diet tags meet the profile and what that
- * means, and the notes on what else the profile avoids. The card for the waiter is the button above, not repeated.
+ * Build what the diet sentence of the head stands on, for 更多信息: what the tags mean for the profile, the notes on
+ * each 忌口 and how the menu count was made.
  * @param {Venue} venue A real venue.
  * @returns {string} The markup.
  */
@@ -467,17 +348,14 @@ function fitMarkup(venue) {
   /** @type {DietFit} */
   const fit = dietFit(venue);
   return html`
-    <p class="venue-mine__profile"><span>${profileLine(state.profile)}</span> · <button class="venue-link" type="button" data-act="profile">${t('list.editDiet')}</button></p>
-    <p class="venue-real__fit"><span class="tag tag--l${fit.level === 'fits' ? ' tag--accent' : ''}">${fit.short}</span>${fit.label.replace(/\s*[，：:,]\s*/g, ' · ') !== fit.short ? html`<span class="venue-real__label">${fit.label}</span>` : ''}</p>
     <p class="venue-real__means">${fitMeans(venue, fit)}</p>
     ${fit.notes.length ? html`<ul class="venue-real__notes">${fit.notes.map((note) => html`<li>${note}</li>`)}</ul>` : ''}
     ${raw(menuCountBlock(venue))}`;
 }
 
 /**
- * Build the menu count of 按你的忌口 from data/menu-counts.json: "能吃 12 道（按菜单标注）", what the menu holds, and a
- * fine line on how it was counted with the menu page and its day. Without a count, the fine line of before: no menu
- * here, judged by the diet labels only.
+ * Build the menu line of 更多信息 from data/menu-counts.json: what the menu holds and how it was counted, with the
+ * menu page and its day. Without a count, one fine line: no menu here, judged by the diet labels only.
  * @param {Venue} venue A real venue.
  * @returns {string} The markup.
  */
@@ -488,53 +366,8 @@ function menuCountBlock(venue) {
   const menu = menuCountOf(venue);
   if (!count || !menu) return html`<p class="venue-fine">${t('real.menu.none')}</p>`;
   /** @type {string} */
-  const parts = t('real.menu.parts', { dishes: menu.dishes, vegan: menu.vegan, veg: menu.veg });
-  /** @type {string} */
   const link = webLink(menu.url);
-  return html`
-    <p class="venue-real__fit venue-real__count"><span class="tag tag--l${count.n > 0 ? ' tag--accent' : ''}">${eatWords(count)}</span><span class="venue-real__label">${parts}</span></p>
-    <p class="venue-fine">${t('real.menu.fine')}${link ? html` · <a href="${link}" target="_blank" rel="noopener">${t('real.menu.see')}</a>` : ''}${menu.d ? ` · ${t('real.menu.counted', { date: menu.d })}` : ''}</p>`;
-}
-
-/**
- * Build one row of 店铺标注 (the OpenStreetMap tags), with the raw tag in small type.
- * @param {string} label The row's name.
- * @param {string} words The value in words.
- * @param {string} tag The tag as written in OpenStreetMap, for example "takeaway=yes".
- * @returns {InfoRow} The row.
- */
-function tagRow(label, words, tag) {
-  return { label, body: html`${words}<span class="venue-real__tag">${tag}</span>` };
-}
-
-/**
- * Build the section 店铺标注 (the OpenStreetMap tags): one row per tag the place has, nothing for the tags it lacks.
- * @param {Venue} venue A real venue.
- * @returns {string} The section.
- */
-function tagsMarkup(venue) {
-  /** @type {OsmFacts} */
-  const facts = factsOf(venue);
-  /** @type {InfoRow[]} */
-  const rows = [];
-  /** @type {string[]} */
-  const diet = [facts.vegan ? `diet:vegan=${facts.vegan}` : '', facts.veg ? `diet:vegetarian=${facts.veg}` : ''].filter(Boolean);
-  rows.push(tagRow(t('real.proof.diet'), realKindLabel(venue), diet.join(' · ')));
-  if (facts.dietOther) rows.push(tagRow(t('real.tag.conflict'), t('real.tag.conflictText'), facts.dietOther));
-  if (CAT[venue.cat]) rows.push({ label: t('real.tag.cat'), body: html`${CAT[venue.cat].label}` });
-  if (facts.cuisine) rows.push(tagRow(t('real.tag.cuisine'), cuisineWords(venue).join(listSep()) || facts.cuisine, `cuisine=${facts.cuisine}`));
-  if (facts.takeaway) rows.push(tagRow(t('real.tag.takeaway'), osmWord('takeaway', facts.takeaway), `takeaway=${facts.takeaway}`));
-  if (facts.delivery) rows.push(tagRow(t('real.tag.delivery'), osmWord('delivery', facts.delivery), `delivery=${facts.delivery}`));
-  if (facts.outdoor) rows.push(tagRow(t('real.tag.outdoor'), osmWord('outdoor', facts.outdoor), `outdoor_seating=${facts.outdoor}`));
-  if (facts.wheelchair) rows.push(tagRow(t('real.tag.wheelchair'), osmWord('wheelchair', facts.wheelchair), `wheelchair=${facts.wheelchair}`));
-  if (facts.reservation) rows.push(tagRow(t('real.tag.reservation'), osmWord('reservation', facts.reservation), `reservation=${facts.reservation}`));
-  if (facts.glutenFree) rows.push(tagRow(t('real.tag.glutenFree'), osmWord('glutenFree', facts.glutenFree), `diet:gluten_free=${facts.glutenFree}`));
-  if (facts.lactoseFree) rows.push(tagRow(t('real.tag.lactoseFree'), osmWord('lactoseFree', facts.lactoseFree), `diet:lactose_free=${facts.lactoseFree}`));
-  return html`
-    <section class="venue-section" aria-labelledby="venue-osm-title">
-      <h2 class="section-title" id="venue-osm-title">${t('real.tags.title')}</h2>
-      <dl class="venue-info">${rows.map((row) => html`<div class="venue-info__row"><dt>${row.label}</dt><dd>${row.body}</dd></div>`)}</dl>
-    </section>`;
+  return html`<p class="venue-fine">${t('real.menu.parts', { dishes: menu.dishes, vegan: menu.vegan, veg: menu.veg })}${t('fmt.sep')}${t('real.menu.fine')}${link ? html` · <a href="${link}" target="_blank" rel="noopener">${t('real.menu.see')}${outWords(t('real.menu.see'))}</a>` : ''}${menu.d ? ` · ${t('real.menu.counted', { date: menu.d })}` : ''}</p>`;
 }
 
 /**
@@ -569,15 +402,15 @@ function hoursMarkup(venue) {
     body = html`<p>${t('real.hours.raw')}</p><p class="venue-real__raw" lang="en">${facts.hoursRaw}</p>`;
   }
   return html`
-    <section class="venue-section" aria-labelledby="venue-hours-title">
-      <h2 class="section-title" id="venue-hours-title">${t('real.hours.title')}</h2>
+    <div class="venue-more__part">
+      <h3 class="venue-more__title" id="venue-hours-title">${t('real.hours.title')}</h3>
       ${body}
-      ${rows.length ? html`<p class="venue-fine">${t('real.hours.fine')}${site && site.hours ? html` ${raw(fromSiteMarkup(site.hoursUrl))}` : ''}</p>` : ''}
-    </section>`;
+      ${site && site.hours ? html`<p class="venue-fine">${raw(fromSiteMarkup(site.hoursUrl))}</p>` : ''}
+    </div>`;
 }
 
 /**
- * Build the section 地址和链接: the address, the website and the phone. The 步行 cell and the walk line lead here.
+ * Build the part 地址和链接 of 更多信息: the address with a copy button, the website and the phone.
  * @param {Venue} venue A real venue.
  * @returns {string} The section.
  */
@@ -592,34 +425,12 @@ function linksMarkup(venue) {
   const tel = telLink(facts.phone);
   /** @type {InfoRow[]} */
   const rows = [];
-  if (address) rows.push({ label: t('venue.address'), body: html`<span class="venue-info__line">${address}</span>` });
+  if (address) rows.push({ label: t('venue.address'), body: html`<span class="venue-info__line">${address}</span> <button class="venue-link" type="button" data-act="copy-address">${t('venue.copy')}</button>` });
   if (site) rows.push({ label: t('venue.website'), body: html`<a class="venue-out" href="${site}" target="_blank" rel="noopener">${hostOf(site)}${outWords(t('fresh.site'))}</a>` });
   /** @type {import('../site-facts.js').SiteUse | null} */
   const fromSite = siteUseOf(venue);
   if (tel) rows.push({ label: t('real.info.phone'), body: html`<a class="venue-out" href="${tel}">${facts.phone}<span class="sr-only">${t('real.info.call')}</span></a>${fromSite && fromSite.phone ? html` ${raw(fromSiteMarkup(fromSite.phoneUrl))}` : ''}` });
-  return html`
-    <section class="venue-section venue-info-section" aria-labelledby="venue-info-title">
-      <h2 class="section-title" id="venue-info-title" tabindex="-1">${t('real.info.title')}</h2>
-      ${rows.length ? html`<dl class="venue-info">${rows.map((row, index) => html`<div class="venue-info__row"${index === 0 ? raw(' data-part="address"') : ''}><dt>${row.label}</dt><dd>${row.body}</dd></div>`)}</dl>` : ''}
-      ${!site && !tel ? html`<p>${t('real.info.none')}</p>` : ''}
-    </section>`;
-}
-
-/**
- * Build the section 评价: there are no reviews in the app yet, so it says so plainly (no stars, no sample reviewer)
- * and offers the one real way to tell us something about the place, 给我们提意见, which keeps the note on this device.
- * @returns {string} The section.
- */
-export function reviewsMarkup() {
-  return html`
-    <section class="venue-section venue-reviews" aria-labelledby="venue-reviews-title">
-      <h2 class="section-title" id="venue-reviews-title" tabindex="-1">${t('venue.reviewsTitle')}</h2>
-      <div class="empty venue-reviews__empty">
-        <p class="venue-reviews__none">${t('reviews.none')}</p>
-        <p class="venue-fine">${t('reviews.noneHint')}</p>
-        ${raw(feedbackMarkup(t('reviews.tell')))}
-      </div>
-    </section>`;
+  return rows.length ? html`<dl class="venue-info">${rows.map((row, index) => html`<div class="venue-info__row"${index === 0 ? raw(' data-part="address"') : ''}><dt>${row.label}</dt><dd>${row.body}</dd></div>`)}</dl>` : '';
 }
 
 /**
@@ -640,36 +451,45 @@ function footMarkup(venue) {
 }
 
 /**
- * Build the whole page of a real venue.
+ * Build the whole page of a real venue: the head (name, one diet sentence, one hours-and-walk line), the actions,
+ * the way there (shown by 路线), and everything else behind one 更多信息 disclosure: what the diet sentence stands
+ * on, the week's hours, address and links, the notes from the venue's site and the hygiene inspection, the dates,
+ * the community check, 信息不对？, 我是店主 and the data credit.
  * @param {Venue} venue A real venue.
- * @param {boolean} spotlit True when the look draws the page as a spotlight (evidence strip under the name).
  * @returns {string} The markup of the page.
  */
-export function realPageMarkup(venue, spotlit) {
+export function realPageMarkup(venue) {
   return html`
     <article class="venue-page venue-page--real" data-id="${venue.id}">
       <div class="venue-top">
         <button class="venue-top__back" type="button" data-act="back">${raw(icon('back', { size: 18 }))}${t('venue.back')}</button>
-        <button class="tag tag--l venue-top__fit" type="button" data-act="menu" data-part="fit" hidden><span data-part="fit-text"></span><span class="sr-only">${t('real.toMine')}</span></button>
+        <button class="list-diet venue-top__diet" type="button" data-act="profile"><span class="list-diet__text" data-part="diet-text"></span>${raw(icon('next', { size: 14 }))}</button>
       </div>
-      ${headMarkup(venue, spotlit)}
+      ${headMarkup(venue)}
       <div data-part="closure">${raw(closureMarkup(venue))}</div>
-      ${raw(freshMarkup(venue))}
-      <span data-part="actions-at" hidden></span>
       ${actionsMarkup(venue)}
-      <section class="venue-section venue-mine" aria-labelledby="venue-mine-title">
-        <h2 class="section-title venue-mine__title" id="venue-mine-title" tabindex="-1">${t('real.mine.title')}</h2>
-        <div data-part="real-fit"></div>
-      </section>
-      ${raw(navSectionMarkup())}
-      ${checkSectionMarkup(venue)}
-      ${tagsMarkup(venue)}
-      ${hoursMarkup(venue)}
-      ${raw(ownerFactsMarkup(venue))}
-      ${linksMarkup(venue)}
-      ${reviewsMarkup()}
-      ${footMarkup(venue)}
-      ${raw(ownerLinkMarkup())}
+      <div class="venue-nav-box" id="venue-nav-box" data-part="nav-box" hidden>${raw(navSectionMarkup())}</div>
+      <details class="venue-more" data-part="more">
+        <summary class="venue-more__summary"><span>${t('real.more')}</span>${raw(icon('next', { size: 16 }))}</summary>
+        <div class="venue-more__body">
+          <div class="venue-more__part" data-part="real-fit"></div>
+          ${hoursMarkup(venue)}
+          ${raw(ownerFactsMarkup(venue))}
+          <div class="venue-more__part">
+            <h3 class="venue-more__title" id="venue-info-title" tabindex="-1">${t('real.info.title')}</h3>
+            ${linksMarkup(venue)}
+            ${raw(freshMarkup(venue))}
+          </div>
+          <div class="venue-more__part venue-check">
+            <h3 class="venue-more__title" id="venue-check-title" tabindex="-1">${t('real.check.title')}</h3>
+            <div data-part="trust-check">${raw(checkMarkup(venue))}</div>
+            ${raw(feedbackMarkup(t('real.wrong')))}
+            ${raw(ownerLinkMarkup())}
+          </div>
+          ${datesMarkup(venue)}
+          ${footMarkup(venue)}
+        </div>
+      </details>
     </article>`;
 }
 
@@ -684,23 +504,26 @@ export function drawRealFit(root, venue) {
   /** @type {DietFit} */
   const fit = dietFit(venue);
   /** @type {HTMLElement | null} */
-  const pill = qs('[data-part="fit"]', root);
-  /** @type {HTMLElement | null} */
-  const label = qs('[data-part="fit-text"]', root);
+  const diet = qs('[data-part="diet-text"]', root);
   /** @type {HTMLElement | null} */
   const box = qs('[data-part="real-fit"]', root);
   /** @type {HTMLElement | null} */
   const card = qs('.venue-actions__main [data-act="card"]', root);
   /** @type {HTMLElement | null} */
+  const go = qs('.venue-actions__main [data-act="go"]', root);
+  /** @type {HTMLElement | null} */
   const head = qs('[data-part="head-fit"]', root);
   if (head) {
-    head.textContent = headFitText(venue, fit);
+    head.textContent = dietSentence(venue, fit);
     head.dataset.level = fit.level;
   }
-  if (label) label.textContent = fit.short;
-  if (pill) pill.classList.toggle('tag--accent', fit.level === 'fits');
+  if (diet) {
+    diet.textContent = profileLine(state.profile);
+    diet.parentElement?.setAttribute('aria-label', t('list.dietLabel', { line: t('list.diet', { line: profileLine(state.profile) }) }));
+  }
   if (box) mount(box, fitMarkup(venue));
   if (card) card.classList.toggle('btn--primary', cardLeads(venue));
+  if (go) go.classList.toggle('btn--primary', !cardLeads(venue));
 }
 
 /**
@@ -712,8 +535,5 @@ export function drawRealFit(root, venue) {
 export function drawRealOpen(root, venue) {
   /** @type {HTMLElement | null} */
   const line = qs('[data-part="open-line"]', root);
-  /** @type {HTMLElement | null} */
-  const cell = qs('[data-part="proof-open"]', root);
   if (line) mount(line, openLineMarkup(venue));
-  if (cell) mount(cell, openCellMarkup(venue));
 }

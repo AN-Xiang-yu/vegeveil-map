@@ -109,29 +109,6 @@
   background: var(--paper);
 }
 
-/* the pill uses the shared tag look, as in the result rows; here it is a button that jumps to the menu */
-.venue-top__fit {
-  position: relative;
-  flex: none;
-  border: 0;
-  transition: transform var(--t-pop) var(--ease-spring);
-}
-
-.venue-top__fit::after {
-  content: "";
-  position: absolute;
-  inset: -8px -6px;
-}
-
-.venue-top__fit:active {
-  transform: scale(var(--press-scale));
-  transition-duration: var(--t-fast);
-}
-
-.venue-top__fit[data-pop] {
-  animation: venue-pop var(--t-pop) var(--ease-spring);
-}
-
 .venue-top__back {
   display: inline-flex;
   align-items: center;
@@ -176,174 +153,6 @@
   font-size: var(--fs-s);
 }
 
-/* the evidence strip of a spotlight look (--venue-spotlight 1, 果冻跳跳): the diet level, the open state and the walk,
-   in large type right under the name; the first cell is the loud one and jumps to the menu */
-.venue-proof {
-  display: grid;
-  grid-template-columns: 1.15fr 1fr 1fr;
-  gap: 6px;
-  margin: 8px 0 4px;
-}
-
-/* a venue without any opening hours: no 营业 tile, the other two share the row */
-.venue-proof--two {
-  grid-template-columns: 1fr 1fr;
-}
-
-.venue-proof__cell {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-  min-height: 76px;
-  margin: 0;
-  padding: 7px 4px;
-  border: 0;
-  border-radius: var(--r-l);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  text-align: center;
-}
-
-.venue-proof__fit {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  cursor: pointer;
-  transition: transform var(--t-pop) var(--ease-spring);
-}
-
-/* the walk tile leads to 怎么去 */
-.venue-proof__go {
-  cursor: pointer;
-  transition: transform var(--t-pop) var(--ease-spring);
-}
-
-.venue-proof__go:active {
-  transform: scale(var(--press-scale));
-  transition-duration: var(--t-fast);
-}
-
-/* under the big number: "另有 2 道可改纯素", or why nothing fits ("都含五辛"), in the tile's own ink */
-.venue-proof__fit .venue-proof__sub {
-  color: inherit;
-  font-weight: var(--w-strong);
-}
-
-/* in 果冻跳跳 the tiles are small jellies: a soft inner highlight over the tile's colour (--proof-face,
-   --select-sheen), the two quiet tiles a faint see-through green (--proof-tint); plain in the other looks */
-.venue-proof .venue-proof__cell {
-  background-image: var(--proof-face);
-  box-shadow: var(--select-sheen);
-}
-
-.venue-proof .venue-proof__cell:not(.venue-proof__fit) {
-  background-color: var(--proof-tint);
-}
-
-.venue-proof .venue-proof__cell:focus-visible {
-  box-shadow: var(--focus);
-}
-
-/* the walk tile is the page's way there: filled with the accent like a button, a small "看路线" pill under the time;
-   the rules after the jelly face below keep it filled in every look */
-.venue-proof .venue-proof__cell.venue-proof__route {
-  background-color: var(--accent);
-  color: var(--on-accent);
-}
-
-.venue-proof__route .venue-proof__label,
-.venue-proof__route .venue-proof__hop,
-.venue-proof__route .venue-proof__sub,
-.venue-proof__route .venue-proof__value {
-  color: inherit;
-}
-
-.venue-proof__route .venue-proof__sub {
-  opacity: 0.85;
-}
-
-.venue-proof__cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-top: 3px;
-  padding: 2px 8px 2px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.24);
-  font-size: var(--fs-xs);
-  font-weight: var(--w-strong);
-  line-height: 1.4;
-}
-
-.venue-proof__fit:active {
-  transform: scale(var(--press-scale));
-  transition-duration: var(--t-fast);
-}
-
-.venue-proof__fit[data-pop] {
-  animation: venue-pop var(--t-pop) var(--ease-spring);
-}
-
-.venue-proof__label {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--ink-2);
-  font-size: var(--fs-s);
-  font-weight: var(--w-strong);
-  line-height: 1.2;
-}
-
-.venue-proof__fit .venue-proof__label {
-  color: inherit;
-}
-
-.venue-proof__hop {
-  display: inline-flex;
-  color: var(--accent-text);
-}
-
-.venue-proof__value {
-  font-size: var(--fs-2xl);
-  font-weight: var(--w-heavy);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-  white-space: nowrap;
-}
-
-.venue-proof__value small {
-  font-size: var(--fs-s);
-  font-weight: var(--w-strong);
-}
-
-.venue-proof__value--none {
-  font-size: var(--fs-m);
-  font-weight: var(--w-strong);
-  white-space: normal;
-}
-
-.venue-proof__bit {
-  display: inline-block;
-  white-space: nowrap;
-}
-
-/* French and English pieces can be wider than the tile ("direction nord-ouest"): they wrap inside themselves */
-html:not(:lang(zh)) .venue-proof__bit {
-  white-space: normal;
-}
-
-.venue-proof__sub {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--ink-3);
-  font-size: var(--fs-xs);
-  line-height: 1.25;
-  text-wrap: balance;
-}
-
 .venue-head__fact b {
   color: var(--ink);
 }
@@ -375,28 +184,103 @@ html:not(:lang(zh)) .venue-proof__bit {
 
 .venue-actions__main > .btn {
   flex: 1 1 auto;
+  padding-inline: 12px;
 }
 
-.venue-actions__more {
+/* the name with 收藏 and 分享, two small round icons, at its end */
+.venue-head__top {
   display: flex;
-  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.venue-head__top > .venue-head__name {
+  flex: 1;
+  min-width: 0;
+}
+
+.venue-head__icons {
+  display: inline-flex;
+  flex: none;
   gap: 4px;
-  margin-left: -10px;
 }
 
 .venue-act {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 12px 0 10px;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: transparent;
-  font-size: var(--fs-s);
-  font-weight: var(--w-strong);
-  white-space: nowrap;
+  justify-content: center;
   transition: transform var(--t-pop) var(--ease-spring);
+}
+
+/* the diet chip of the top row: the one on the list, a little smaller */
+.venue-top__diet {
+  max-width: 60%;
+}
+
+.venue-head__fit {
+  color: var(--ink);
+  font-weight: var(--w-strong);
+}
+
+.venue-head__fit[data-level="no"] {
+  color: var(--warn);
+}
+
+.venue-head__fact .venue-head__open {
+  color: var(--fit-fg, var(--ink));
+}
+
+/* ---------- 更多信息: one disclosure for everything else ---------- */
+
+.venue-more {
+  margin-top: 18px;
+  border-top: var(--row-rule);
+}
+
+.venue-more__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  border-radius: var(--r-s);
+  font-weight: var(--w-strong);
+  list-style: none;
+  cursor: pointer;
+}
+
+.venue-more__summary::-webkit-details-marker {
+  display: none;
+}
+
+.venue-more__summary > svg {
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+.venue-more[open] > .venue-more__summary > svg {
+  transform: rotate(90deg);
+}
+
+.venue-more__body {
+  display: grid;
+  gap: 18px;
+  padding-bottom: 12px;
+}
+
+.venue-more__part {
+  display: grid;
+  gap: 6px;
+}
+
+.venue-more__title {
+  margin: 0;
+  font-size: var(--fs-m);
+  font-weight: var(--w-heavy);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .venue-more__summary > svg {
+    transition: none;
+  }
 }
 
 .venue-act:active {
@@ -453,15 +337,6 @@ html:not(:lang(zh)) .venue-proof__bit {
 }
 
 /* ---------- the menu, read through the dietary profile ---------- */
-
-.venue-mine__title {
-  margin-bottom: 4px;
-}
-
-.venue-mine__profile {
-  color: var(--ink-2);
-  font-size: var(--fs-s);
-}
 
 /* verdict colours; the icon shape and the words carry the same meaning */
 .venue-verdict--ok {
@@ -550,16 +425,6 @@ html:not(:lang(zh)) .venue-proof__bit {
   }
 }
 
-/* in a spotlight look the head is taller (the evidence strip): it sits a little tighter, so on a phone the action row
-   of a half-open sheet still clears the dock */
-.venue-head:has(.venue-proof) {
-  padding-top: 0;
-}
-
-.venue-head:has(.venue-proof) ~ .venue-actions {
-  margin-top: 6px;
-}
-
 /* a short phone: the action row sits inside the head, straight under the meta line and before the evidence or the
    facts (placeActions() in js/ui/venue.js), so 给店员看 shows above the dock on a half-open sheet */
 .venue-head > .venue-actions {
@@ -574,21 +439,8 @@ html:not(:lang(zh)) .venue-proof__bit {
     margin: 2px 0;
   }
 
-  .venue-proof {
-    margin: 2px 0 0;
-  }
-
-  .venue-proof__cell {
-    padding-block: 4px;
-  }
-
   .venue-actions__main > .btn {
     min-height: 44px;
-  }
-
-  .venue-head:has(.venue-proof) ~ .venue-actions {
-    margin-top: 2px;
-    gap: 0;
   }
 }
 
@@ -709,28 +561,3 @@ html:not(:lang(zh)) .venue-proof__bit {
   margin: 8px 0 0;
 }
 
-/* Long diet words such as 有素食选项 stay inside their proof cell. */
-.venue-proof__value.venue-proof__value--long {
-  font-size: min(1em, 1.15rem);
-  overflow-wrap: anywhere;
-}
-
-/* ---------- 评价: there are none yet, and no stars; the one real step is to tell us ---------- */
-.venue-reviews__empty {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 16px 8px 8px;
-}
-
-.venue-reviews__none {
-  margin: 0;
-  color: var(--ink);
-  font-size: var(--fs-m);
-  font-weight: var(--w-strong);
-}
-
-.venue-reviews__empty .venue-fine {
-  margin: 0;
-  max-width: 34em;
-}
