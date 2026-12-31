@@ -19,8 +19,8 @@ import { t } from '../i18n.js';
  */
 
 /**
- * A phone window under about 700 px tall, where a half-open sheet shows little more than the name and the meta line
- * above the dock: there the action row moves up, straight under that line (placeActions()). The conditions are the
+ * A phone window under about 700 px tall, where a half-open sheet shows little more than the head above the dock:
+ * there the action row moves up, straight under the head, before the closure note (placeActions()). The conditions are the
  * phone layout of SPEC.md ("Layouts") with a height of at most 700 px.
  * @type {MediaQueryList}
  */
@@ -130,8 +130,8 @@ function render() {
 }
 
 /**
- * Put the action row where the window wants it: on a short phone straight after the name and meta line, inside the
- * head and before the evidence or the facts, so 给店员看 shows above the dock on a half-open sheet; elsewhere at its
+ * Put the action row where the window wants it: on a short phone straight after the head (name, diet line, menu chip,
+ * open line), before the closure note, so 给店员看 comes right after them; elsewhere at its
  * place after the closure note (the hidden actions-at mark), as the page draws it. The row is moved, not drawn again,
  * so the DOM order (and the keyboard order) always matches what is seen; focus inside the row stays where it was.
  * @returns {void}
@@ -141,7 +141,7 @@ function placeActions() {
   /** @type {HTMLElement | null} */
   const row = qs('.venue-actions', root);
   /** @type {HTMLElement | null} */
-  const anchor = SHORT_PHONE.matches ? qs('.venue-head__line', root) : qs('[data-part="actions-at"]', root);
+  const anchor = SHORT_PHONE.matches ? qs('.venue-head', root) : qs('[data-part="actions-at"]', root);
   if (!row || !anchor || anchor.nextElementSibling === row) return;
   /** @type {Element | null} */
   const focused = document.activeElement;

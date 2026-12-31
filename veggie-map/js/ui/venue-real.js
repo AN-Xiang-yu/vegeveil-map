@@ -8,7 +8,7 @@
 import { data, state, openState, distanceOf, FAR_WALK, minutesLeft, dietFit, nowParis, unknownOfBase, hereIsReal } from '../store.js';
 import { html, raw, mount, qs } from '../dom.js';
 import { icon } from '../icons.js';
-import { KIND, CAT, profileLine, realKindLabel, webLink, placeLabel, cuisineWords, wayWords } from '../labels.js';
+import { KIND, CAT, profileLine, realKindLabel, webLink, placeLabel, cuisineWords, wayWords, itemWord } from '../labels.js';
 import { t, tn, listSep } from '../i18n.js';
 import { weekRows } from '../osm-hours.js';
 import { eatCount, eatWords, menuCountOf } from '../store.js';
@@ -150,8 +150,8 @@ function hasHours(venue) {
 }
 
 /**
- * Write the one diet sentence of the head: how the place meets the profile, with what is left to ask, and the menu
- * count when there is one. The details (what the tags mean, notes on each 忌口) are under 更多信息.
+ * Write the one diet sentence of the head: how the place meets the profile, with what is left to ask. The menu count
+ * has its own chip under it (menuChipMarkup()). The details (what the tags mean, notes on each 忌口) are under 更多信息.
  * @param {Venue} venue A real venue.
  * @param {DietFit} fit Its fit for the profile.
  * @returns {string} For example "✓ 合你的吃法 · 五辛要问店员", "有素食选项 · 哪几道要问店员", "以肉为主".
@@ -168,10 +168,40 @@ export function dietSentence(venue, fit) {
     if (state.profile.avoid.includes('allium')) parts.push(t('real.sum.allium'));
     else if (state.profile.avoid.length) parts.push(t('real.sum.avoid'));
   }
+  return parts.join(' · ');
+}
+
+/**
+ * Build the menu chip of the head, right under the diet sentence: how many dishes the venue's own menu labels for the
+ * profile ("菜单标素 8 道 · 纯素 3 道", "菜单标素 19 道 · 全是纯素"; a 纯素 profile leads with the vegan count, "菜单标纯素 3 道 · 另有蛋奶素 5 道"),
+ * as a link to that menu (data/menu-counts.json). When the profile avoids 五辛, or eggs with a 奶素 base, a fine line
+ * says the labels do not cover them. Without a count, one small grey line says there is no menu data.
+ * @param {Venue} venue A real venue.
+ * @returns {string} The markup.
+ */
+export function menuChipMarkup(venue) {
   /** @type {import('../store.js').EatCount | null} */
   const count = eatCount(venue);
-  if (count && count.n > 0) parts.push(eatWords(count));
-  return parts.join(' · ');
+  /** @type {import('../store.js').MenuCount | null} */
+  const menu = menuCountOf(venue);
+  if (!count || !menu) return html`<p class="venue-menu venue-menu--none" data-part="menu-chip">${t('real.chip.none')}</p>`;
+  /** @type {string[]} */
+  const words = [eatWords(count, venue)];
+  if (count.n > 0 && count.vegan && menu.veg > 0) words.push(t('real.chip.alsoVeg', { n: menu.veg, word: itemWord(venue, menu.veg) }));
+  else if (count.n > 0 && !count.vegan && menu.vegan > 0) words.push(menu.veg > 0 ? t('real.chip.ofVegan', { n: menu.vegan, word: itemWord(venue, menu.vegan) }) : t('real.chip.allVegan'));
+  /** @type {boolean} */
+  const allium = state.profile.avoid.includes('allium');
+  /** @type {boolean} */
+  const egg = state.profile.base === 'lacto' && !count.vegan;
+  /** @type {string} */
+  const ask = count.n > 0 && (allium || egg) ? t(allium && egg ? 'real.chip.askBoth' : allium ? 'real.chip.askAllium' : 'real.chip.askEgg') : '';
+  /** @type {string} */
+  const link = webLink(menu.url);
+  /** @type {string} */
+  const inside = html`${raw(icon('fork', { size: 16 }))}<b>${words.join(' · ')}</b>${link ? html`<span class="venue-menu__see">${t('real.menu.see')}</span>${raw(icon('next', { size: 14 }))}` : ''}`;
+  return html`<div class="venue-menu" data-part="menu-chip">${link
+    ? html`<a class="venue-menu__chip${count.n > 0 ? '' : ' is-zero'}" href="${link}" target="_blank" rel="noopener" data-contact="menu">${raw(inside)}${outWords(t('real.menu.see'))}</a>`
+    : html`<span class="venue-menu__chip${count.n > 0 ? '' : ' is-zero'}">${raw(inside)}</span>`}${ask ? html`<p class="venue-menu__ask">${ask}</p>` : ''}</div>`;
 }
 
 /**
@@ -228,6 +258,7 @@ function headMarkup(venue) {
       </div>
       <p class="venue-head__line"><span class="tag tag--${mark}">${realKindLabel(venue)}</span><span>${line.join(' · ')}</span></p>
       <p class="venue-head__fit" data-part="head-fit"></p>
+      <div data-part="menu-at"></div>
       <p class="venue-head__fact" data-part="open-line">${raw(openLineMarkup(venue))}</p>
       ${raw(siteNoticeMarkup(venue))}
     </header>`;
@@ -516,6 +547,9 @@ export function drawRealFit(root, venue) {
     head.textContent = dietSentence(venue, fit);
     head.dataset.level = fit.level;
   }
+  /** @type {HTMLElement | null} */
+  const menuAt = qs('[data-part="menu-at"]', root);
+  if (menuAt) mount(menuAt, menuChipMarkup(venue));
   if (diet) {
     diet.textContent = profileLine(state.profile);
     diet.parentElement?.setAttribute('aria-label', t('list.dietLabel', { line: t('list.diet', { line: profileLine(state.profile) }) }));

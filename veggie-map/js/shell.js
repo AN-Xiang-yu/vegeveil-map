@@ -510,7 +510,12 @@ function sheetStops() {
   const full = Math.max(bar ? bar + 8 : 120, 96);
   /** @type {number} */
   const peek = Math.max(full, dockTop - PEEK_GAP - PEEK_SHOWN);
-  return { peek, half: venueHalfStop(halfStop(height, bar || full - 8, peek, full, MAP_STRIP), full, dockTop - VENUE_HEAD_GAP, venueHeadNeed()), full };
+  /** @type {HTMLElement | null} */
+  const key = qs('#diet-card-key');
+  /** @type {number} */
+  const keyTop = key && key.getClientRects().length ? Math.round(key.getBoundingClientRect().top) : dockTop;
+  /* the jelly key rises above the dock: the venue head keeps clear of its top */
+  return { peek, half: venueHalfStop(halfStop(height, bar || full - 8, peek, full, MAP_STRIP), full, Math.min(dockTop, keyTop) - VENUE_HEAD_GAP, venueHeadNeed()), full };
 }
 
 /**

@@ -638,6 +638,28 @@ for (const profile of [plainVegan, plainOvoLacto, { base: 'lacto', avoid: [] }, 
 check('the means line is true for every kind×level pair', [meansWrong, [...meansPairs].sort()], [[], ['options×ask', 'options×no', 'vegan×fits', 'vegetarian×ask', 'vegetarian×check', 'vegetarian×fits', 'vegetarian×no']]);
 store.set({ profile: plainVegan });
 check('the head says the fit in one sentence, and 给店员看 steps back where nothing fits', [page.dietSentence(optionsVeganNo, store.dietFit(optionsVeganNo)), page.cardLeads(optionsVeganNo), page.dietSentence(vegPlace, store.dietFit(vegPlace)), page.dietSentence(veganPlace, store.dietFit(veganPlace))], [store.dietFit(optionsVeganNo).short, false, '蛋奶要问店员', '✓ 合你的吃法']);
+/* the menu chip under the diet sentence: counts by the menu's labels, a link to the menu, the honest note */
+/** @type {import('../js/store.js').Venue | null} */
+const dailySyrien = store.venueOf('n3969301650');
+/** @type {import('../js/store.js').Venue | null} */
+const foresta = store.venueOf('n4845270221');
+if (dailySyrien && store.menuCountOf(dailySyrien) && foresta) {
+  /**
+   * Read the visible words of a chip's markup.
+   * @param {string} markup The markup.
+   * @returns {string} Its text without tags or hidden words.
+   */
+  const chipText = (markup) => markup.replace(/<span class="sr-only">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  store.set({ profile: { base: 'ovo-lacto', avoid: [] } });
+  check('menu chip: a vegetarian profile leads with every labelled dish, then the vegan ones, and links the menu', [chipText(page.menuChipMarkup(dailySyrien)), /href="https:\/\//.test(page.menuChipMarkup(dailySyrien)), /target="_blank"/.test(page.menuChipMarkup(dailySyrien))], ['菜单标素 13 道 · 纯素 1 道看菜单', true, true]);
+  store.set({ profile: { base: 'vegan', avoid: [] } });
+  check('menu chip: a vegan profile leads with the vegan count', chipText(page.menuChipMarkup(dailySyrien)), '菜单标纯素 1 道 · 另有蛋奶素 12 道看菜单');
+  store.set({ profile: { base: 'lacto', avoid: ['allium'] } });
+  check('menu chip: 五辛 and eggs are not on the labels, and it says so', chipText(page.menuChipMarkup(dailySyrien)).endsWith('菜单只标素食，没标五辛和蛋，点菜前问店员'), true);
+  check('menu chip: no menu data is one small grey line', chipText(page.menuChipMarkup(foresta)), '暂无菜单数据');
+  check('menu chip: the diet sentence no longer repeats the count', page.dietSentence(dailySyrien, store.dietFit(dailySyrien)).includes('道'), false);
+  store.set({ profile: plainVegan });
+} else check('menu chip: the test venues are in the data', false, true);
 /** @type {import('../js/store.js').Venue} */
 const bonne = /** @type {import('../js/store.js').Venue} */ (store.venueOf('w78493947'));
 /** @type {string} */

@@ -230,6 +230,74 @@
   color: var(--fit-fg, var(--ink));
 }
 
+/* ---------- the menu chip: how many dishes the venue's own menu labels for the profile ---------- */
+
+.venue-menu {
+  margin: 6px 0 4px;
+}
+
+.venue-menu__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 4px 10px 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--r-m);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-s);
+  text-decoration: none;
+}
+
+.venue-menu__chip b {
+  color: var(--ink);
+  font-weight: var(--w-strong);
+}
+
+.venue-menu__chip > svg {
+  flex: none;
+}
+
+.venue-menu__see {
+  margin-left: 4px;
+  font-weight: var(--w-strong);
+  white-space: nowrap;
+}
+
+a.venue-menu__chip:active {
+  transform: scale(var(--press-scale));
+}
+
+a.venue-menu__chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+/* a menu with nothing labelled for the profile: the same chip, in grey */
+.venue-menu__chip.is-zero {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--ink-2);
+}
+
+.venue-menu__chip.is-zero b {
+  color: var(--ink-2);
+}
+
+.venue-menu__ask {
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+}
+
+/* no menu data: one small grey line, nothing more */
+.venue-menu--none {
+  color: var(--ink-3, var(--ink-2));
+  font-size: var(--fs-xs);
+}
+
 /* ---------- 更多信息: one disclosure for everything else ---------- */
 
 .venue-more {
