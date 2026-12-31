@@ -881,6 +881,8 @@ export const STRINGS = {
   "vnav.alight": "{stop} 下车",
   "vnav.allSteps": "全部 {n} 步",
   "vnav.arrive": "{time} 到",
+  "vnav.arriveClosed": "到店时已打烊",
+  "vnav.arriveOpen": "到店时营业中",
   "vnav.arrived": "已到达。",
   "vnav.board": "{stop} 上车",
   "vnav.busNone": "公交时刻表没能加载，只按地铁、RER、电车算。",

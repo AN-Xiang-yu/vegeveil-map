@@ -34,7 +34,7 @@ import { planJourney, whenBuses } from '../transit-client.js';
 import { parisMoment } from '../transit.js';
 import {
   clockText, metersText, journeyLine, journeyChoices, legRows, walkRowText, stepsShown, straightMeters, geoErrorText,
-  journeyLines, pathLines, sameJourney, timetableLine, GUIDE_MAX,
+  journeyLines, pathLines, sameJourney, timetableLine, openOnArrival, GUIDE_MAX,
 } from '../nav.js';
 
 /**
@@ -48,7 +48,7 @@ import {
  * @typedef {import('../nav.js').Choice} Choice
  * @typedef {import('../nav.js').Lines} Lines
  * @typedef {{update: (fix: {lon: number, lat: number, accuracy?: number}) => unknown, stop: () => void}} Guide
- * @typedef {'off' | 'locating' | 'on' | 'arrived'} GuideMode
+ * @typedef {'off' | 'locating' | 'on'} GuideMode
  * @typedef {{date: string, minutes: number}} Moment The departure asked for: the Paris date (YYYY-MM-DD) and minutes
  *   after its midnight.
  * @typedef {'waiting' | 'in' | 'none'} BusState Whether the shown journey could use buses: still loading, in, or
@@ -439,15 +439,14 @@ function guideMarkup(n) {
   /** @type {string} */
   let live = '';
   if (n.guideMode === 'locating') live = t('vnav.locating');
-  else if (n.guideMode === 'arrived') live = t('vnav.arrived');
   else if (n.guideMode === 'on') live = n.said || t('vnav.follow');
   return html`
     <div class="nav__guide-row">
       ${raw(button)}
       ${live ? html`<p class="nav__live" role="status">${live}</p>` : ''}
     </div>
-    ${n.note ? html`<p class="nav__note">${n.note}</p>` : ''}
-    ${n.guideMode === 'off' ? html`<p class="venue-fine">${t('vnav.privacy')}</p>` : ''}`;
+    ${n.note ? html`<p class="nav__note" role="status">${n.note}</p>` : ''}
+    ${n.guideMode === 'off' && !n.note ? html`<p class="venue-fine">${t('vnav.privacy')}</p>` : ''}`;
 }
 
 /**
@@ -489,8 +488,26 @@ function transitMarkup(n) {
     ${raw(busLine)}
     ${choices.length > 1 ? html`<div class="nav-choices" role="group" aria-label="${t('vnav.pick')}">${choices.map((choice, index) => html`<button class="chip chip--flat nav-choices__btn" type="button" data-nav="choice" data-index="${index}" aria-pressed="${String(sameJourney(choice.journey, shown))}">${choice.label} · ${formatMinutes(choice.journey.minutes)}</button>`)}</div>` : ''}
     <p class="nav__sum"><b>${shown.minutes}</b> ${t('fmt.unit.min')}<span class="nav__times">${t('vnav.depart', { time: clockText(shown.depart) })} · ${t('vnav.arrive', { time: clockText(shown.arrive) })}</span><span class="nav__way">${journeyLine(shown).split(' · ')[1]}</span></p>
+    ${raw(arrivalMarkup(n.venue, date, shown.arrive))}
     ${raw(legsMarkup(shown))}
     ${raw(credit)}`;
+}
+
+/**
+ * Say whether the venue is open when the journey arrives, by its hours on the day of arrival.
+ * @param {Venue} venue The venue.
+ * @param {string} date The Paris date of the departure (YYYY-MM-DD).
+ * @param {number} arrive The arrival, in minutes after that date's midnight.
+ * @returns {string} "到店时营业中" or "到店时已打烊"; '' when the hours do not say.
+ */
+function arrivalMarkup(venue, date, arrive) {
+  /** @type {RegExpMatchArray | null} */
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!parts) return '';
+  /** @type {boolean | null} */
+  const open = openOnArrival(venue.parsed, { year: Number(parts[1]), month: Number(parts[2]), day: Number(parts[3]) }, arrive);
+  if (open === null) return '';
+  return html`<p class="nav__arrival${open ? '' : ' nav__arrival--closed'}">${t(open ? 'vnav.arriveOpen' : 'vnav.arriveClosed')}</p>`;
 }
 
 /**
@@ -590,7 +607,11 @@ function onFix(position, speaker) {
     }
     if (!routeFrom(fix, speaker)) return;
   }
-  if (nav.guide) nav.guide.update(fix);
+  if (nav.guide && nav.route) {
+    /** @type {{along: number}} */
+    const progress = nav.guide.update(fix);
+    liveSum(nav.route, progress.along);
+  }
   /* a good fix again: the line says the last instruction instead of a weak-signal note */
   if (nav && nav.guideMode === 'on') liveLine(nav.said || t('vnav.follow'));
 }
@@ -632,13 +653,38 @@ function routeFrom(fix, speaker) {
     },
     onArrive: () => {
       if (nav !== asked) return;
+      /* the guide ends by itself on arrival: the watch stops, the button is 带路 again, the arrival is said once
+         (the voice is not cut: guide.stop() is not called) */
       endWatch();
-      asked.guideMode = 'arrived';
+      asked.guide = null;
+      asked.route = null;
+      asked.steps = [];
+      asked.said = '';
+      asked.guideMode = 'off';
+      asked.note = t('vnav.arrived');
       draw();
     },
   });
   draw();
   return true;
+}
+
+/**
+ * Update the summary of the walk while the guide runs: minutes and metres left along the route, without drawing the
+ * section again.
+ * @param {WalkRouteDetail} route The route being walked.
+ * @param {number} along The metres already walked along it.
+ * @returns {void}
+ */
+function liveSum(route, along) {
+  /** @type {HTMLElement | null} */
+  const sum = nav && nav.el ? qs('.nav__sum', nav.el) : null;
+  if (!sum || !(route.meters > 0)) return;
+  /** @type {number} */
+  const left = Math.max(0, route.meters - Math.max(0, along));
+  /** @type {number} */
+  const minutes = Math.max(left > 0 ? 1 : 0, Math.round((route.minutes * left) / route.meters));
+  mount(sum, html`<b>${minutes}</b> ${t('fmt.unit.min')} · ${metersText(left)}<span class="nav__way">${t('way.byStreet')}</span>`);
 }
 
 /**

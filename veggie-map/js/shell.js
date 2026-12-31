@@ -154,6 +154,12 @@ let booted = false;
 let started = false;
 /** @type {boolean} */
 let followingAddress = false;
+
+/** Back presses the app made itself to drop the history entries of closed dialogs; their popstate is ignored. @type {number} */
+let ownBacks = 0;
+
+/** True while a check of the dialog history entries is queued (syncOverlayHistory). @type {boolean} */
+let historyQueued = false;
 /**
  * The last pointer tap on the page, and the tap whose result is being protected (see guardTaps), if any.
  * @type {{last: Tap, guard: Tap | null}}
@@ -806,6 +812,7 @@ export function openOverlay(name, params = {}) {
   });
   host.appendChild(layer);
   stack.push(entry);
+  pushOverlayEntry();
   syncInert();
   guardTaps();
   focusInto(card);
@@ -817,6 +824,7 @@ export function openOverlay(name, params = {}) {
  * @returns {void}
  */
 export function closeOverlay(entry) {
+  queueOverlayHistory();
   /** @type {OpenOverlay | undefined} */
   const target = entry || stack[stack.length - 1];
   if (!target) return;
@@ -844,6 +852,65 @@ export function closeOverlay(entry) {
   if (opener instanceof HTMLElement && canFocus(opener, false)) opener.focus({ preventScroll: true });
   else if (below) focusInto(/** @type {HTMLElement} */ (below.layer.querySelector('.overlay__card')));
   else focusView();
+}
+
+/**
+ * Give each open dialog its own history entry, so the phone's Back closes one layer at a time. The entry keeps the
+ * address; an entry left at this depth by a dialog just closed is reused.
+ * @returns {void}
+ */
+function pushOverlayEntry() {
+  /** @type {number} */
+  const depth = stack.length;
+  /** @type {{vmOverlay?: number} | null} */
+  const current = window.history.state;
+  try {
+    if (current && current.vmOverlay === depth) window.history.replaceState({ vmOverlay: depth }, '', window.location.href);
+    else window.history.pushState({ vmOverlay: depth }, '', window.location.href);
+  } catch (error) {
+    /* the history cannot be used in this frame; Esc and the close buttons still work */
+  }
+}
+
+/**
+ * After dialogs closed by a button, Esc or the scrim, go back over their history entries once things settle, so the
+ * next Back leaves the view instead of doing nothing. Queued, so a dialog that replaces another keeps the entry.
+ * @returns {void}
+ */
+function queueOverlayHistory() {
+  if (historyQueued) return;
+  historyQueued = true;
+  window.setTimeout(() => {
+    historyQueued = false;
+    /** @type {{vmOverlay?: number} | null} */
+    const current = window.history.state;
+    /** @type {number} */
+    const extra = (current && typeof current.vmOverlay === 'number' ? current.vmOverlay : 0) - stack.length;
+    if (extra <= 0) return;
+    ownBacks += 1;
+    try {
+      window.history.go(-extra);
+    } catch (error) {
+      ownBacks -= 1;
+    }
+  }, 0);
+}
+
+/**
+ * Follow the phone's Back (and Forward): close the top dialog when one is open; a Back the app made itself is
+ * ignored. A change of address is handled by applyRoute.
+ * @returns {void}
+ */
+function onPopState() {
+  if (ownBacks > 0) {
+    ownBacks -= 1;
+    return;
+  }
+  /** @type {{vmOverlay?: number} | null} */
+  const current = window.history.state;
+  /** @type {number} */
+  const depth = current && typeof current.vmOverlay === 'number' ? current.vmOverlay : 0;
+  while (stack.length > depth) closeOverlay(stack[stack.length - 1]);
 }
 
 /**
@@ -1292,6 +1359,7 @@ export function initShell() {
     if (keys.has('lang')) reloadForLanguage();
   });
   window.addEventListener('hashchange', applyRoute);
+  window.addEventListener('popstate', onPopState);
   applyRoute();
   writeRoute(true);
   /**

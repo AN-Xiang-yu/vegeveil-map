@@ -881,6 +881,8 @@ export const STRINGS = {
   "vnav.alight": "get off at {stop}",
   "vnav.allSteps": { one: "Show the step", other: "Show all {n} steps" },
   "vnav.arrive": "arrive {time}",
+  "vnav.arriveClosed": "Closed when you arrive",
+  "vnav.arriveOpen": "Open when you arrive",
   "vnav.arrived": "You have arrived.",
   "vnav.board": "board at {stop}",
   "vnav.busNone": "Bus timetables did not load; using metro, RER and tram only.",

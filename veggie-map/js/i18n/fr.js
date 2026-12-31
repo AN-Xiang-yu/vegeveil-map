@@ -881,6 +881,8 @@ export const STRINGS = {
   "vnav.alight": "descends à {stop}",
   "vnav.allSteps": { one: "Voir l’étape", other: "Voir les {n} étapes" },
   "vnav.arrive": "arrivée {time}",
+  "vnav.arriveClosed": "Fermé à ton arrivée",
+  "vnav.arriveOpen": "Ouvert à ton arrivée",
   "vnav.arrived": "Arrivée.",
   "vnav.board": "monte à {stop}",
   "vnav.busNone": "Les horaires de bus ne se sont pas chargés ; calcul avec métro, RER et tram seulement.",

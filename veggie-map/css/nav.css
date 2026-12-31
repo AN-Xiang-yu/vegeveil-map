@@ -275,3 +275,15 @@
 .nav__credit {
   margin-top: 2px;
 }
+
+/* 到店时营业中 / 已打烊: whether the venue is open when the journey arrives */
+.nav__arrival {
+  margin: 2px 0 6px;
+  color: var(--fit-fg, var(--ink));
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+}
+
+.nav__arrival--closed {
+  color: var(--warn);
+}
