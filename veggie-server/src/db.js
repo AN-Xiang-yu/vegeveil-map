@@ -18,11 +18,13 @@
  *   setAnswer: (venue: string, question: string, device: string, answer: 'yes' | 'no' | null, at: Date) => void,
  *   checkSummary: (venue: string, now: Date) => CheckSummary, purge: (now: Date) => Purged, ping: () => boolean,
  *   primCalls: (day: string) => {global: number, stop: number}, addPrimCall: (day: string, kind: 'global' | 'stop')
- *   => void, close: () => void}} Store
+ *   => void, close: () => void, reports: import('./reports-db.js').ReportsStore}} Store The store; reports holds the
+ *   user reports and the owners' corrections (src/reports-db.js), purged by reports.purge().
  */
 
 import { DatabaseSync } from 'node:sqlite';
 import { FEEDBACK_ISSUES, CONFIRMS_NEEDED } from './rules.js';
+import { openReports } from './reports-db.js';
 
 /**
  * One day in milliseconds.
@@ -249,5 +251,8 @@ export function openStore(path, options) {
     db.close();
   }
 
-  return { addFeedback, feedbackSummary, setAnswer, checkSummary, purge, ping, primCalls, addPrimCall, close };
+  /** @type {import('./reports-db.js').ReportsStore} */
+  const reports = openReports(db);
+
+  return { addFeedback, feedbackSummary, setAnswer, checkSummary, purge, ping, primCalls, addPrimCall, close, reports };
 }

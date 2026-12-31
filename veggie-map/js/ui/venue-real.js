@@ -10,12 +10,14 @@ import { data, state, openState, distanceOf, formatMeters, FAR_WALK, walkFact, w
 import { html, raw, mount, qs } from '../dom.js';
 import { icon } from '../icons.js';
 import { KIND, CAT, BASE, profileLine, realKindLabel, osmWord, webLink, placeLabel, cuisineWords } from '../labels.js';
-import { t, tn, currentLang, listSep, quote, formatMinutes } from '../i18n.js';
+import { t, tn, currentLang, listSep, formatMinutes } from '../i18n.js';
 import { weekRows } from '../osm-hours.js';
 import { eatCount, eatWords, menuCountOf } from '../store.js';
-import { factAge, factAgeText, closureSignal, questionsFor, confirmLine, CONFIRMS_NEEDED, STALE_MONTHS } from '../trust.js';
+import { factAge, factAgeText, closureSignal, STALE_MONTHS } from '../trust.js';
 import { navSectionMarkup } from './venue-nav.js';
 import { freshMarkup, feedbackMarkup } from './fresh.js';
+import { reportsMarkup } from './report-view.js';
+import { ownerFactsMarkup, ownerLinkMarkup } from './owner-view.js';
 
 /**
  * @typedef {import('../store.js').Venue} Venue
@@ -26,10 +28,8 @@ import { freshMarkup, feedbackMarkup } from './fresh.js';
  * @typedef {import('../store.js').OsmFacts} OsmFacts
  * @typedef {{label: string, body: string}} InfoRow
  * @typedef {{href: string, label: string, web: boolean}} ContactLink
- * @typedef {import('../store.js').VenueCheck} VenueCheck
  * @typedef {import('../trust.js').FactAge} FactAge
  * @typedef {import('../trust.js').ClosureSignal} ClosureSignal
- * @typedef {import('../trust.js').Question} Question
  */
 
 /** @type {string} */
@@ -365,41 +365,18 @@ export function closureMarkup(venue) {
 }
 
 /**
- * Build the inside of the community check: one row per question with two answer buttons and where the fact stands,
- * the two-person rule, the hint to tell us when the user's answer differs from the page, the 给我们提意见 button and
- * the owner's form.
+ * Build the inside of the community check: the one-tap reports of js/ui/report-view.js (今天没开, 能吃素,
+ * 其实不能吃素 and 更多), with what people reported above them. js/ui/trust.js and js/ui/reports.js draw it again.
  * @param {Venue} venue A real venue.
  * @returns {string} The markup.
  */
 export function checkMarkup(venue) {
-  /** @type {VenueCheck | undefined} */
-  const mine = (state.myChecks || {})[venue.id];
-  /** @type {Question[]} */
-  const questions = questionsFor(venue);
-  /** @type {boolean} */
-  const differs = Boolean(mine && (mine.open === 'no' || mine.veg === 'no'));
-  return html`
-    <ul class="venue-check__list">${questions.map((question) => {
-      /** @type {'yes' | 'no' | undefined} */
-      const answer = mine ? mine[question.id] : undefined;
-      return html`
-      <li class="venue-check__row">
-        <span class="venue-check__ask" id="venue-check-${question.id}">${question.ask}</span>
-        <span class="venue-check__btns" role="group" aria-labelledby="venue-check-${question.id}">
-          <button class="chip chip--flat venue-check__btn" type="button" aria-pressed="${String(answer === 'yes')}" data-trust="answer" data-q="${question.id}" data-a="yes">${question.yes}</button>
-          <button class="chip chip--flat venue-check__btn" type="button" aria-pressed="${String(answer === 'no')}" data-trust="answer" data-q="${question.id}" data-a="no">${question.no}</button>
-        </span>
-        <span class="venue-check__state${answer ? ' is-mine' : ''}">${confirmLine(answer)}</span>
-      </li>`;
-    })}</ul>
-    <p class="venue-fine">${t('real.check.fine', { n: CONFIRMS_NEEDED, more: CONFIRMS_NEEDED - 1 })}</p>
-    ${differs ? html`<p class="venue-check__next">${t('real.check.differs', { button: quote(t('feedback.open')) })}</p>` : ''}
-    <p class="venue-check__links">${raw(feedbackMarkup())}</p>`;
+  return reportsMarkup(venue);
 }
 
 /**
- * Build the section of the community check, 还开着吗？还是素的吗？, labelled as a prototype that keeps its answers on
- * this device.
+ * Build the section of the community check, 还开着吗？还是素的吗？, with the one-tap reports inside; its last line
+ * says where a report goes (this device only, or anonymously to the server).
  * @param {Venue} venue A real venue.
  * @returns {string} The section.
  */
@@ -407,7 +384,6 @@ function checkSectionMarkup(venue) {
   return html`
     <section class="venue-section venue-check" aria-labelledby="venue-check-title">
       <h2 class="section-title" id="venue-check-title" tabindex="-1">${t('real.check.title')}</h2>
-      <p class="venue-check__proto">${t('real.check.proto')}</p>
       <div data-part="trust-check">${raw(checkMarkup(venue))}</div>
     </section>`;
 }
@@ -661,9 +637,11 @@ export function realPageMarkup(venue, spotlit) {
       ${checkSectionMarkup(venue)}
       ${tagsMarkup(venue)}
       ${hoursMarkup(venue)}
+      ${raw(ownerFactsMarkup(venue))}
       ${linksMarkup(venue)}
       ${reviewsMarkup()}
       ${footMarkup(venue)}
+      ${raw(ownerLinkMarkup())}
     </article>`;
 }
 
