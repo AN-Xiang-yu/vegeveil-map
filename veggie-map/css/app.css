@@ -380,17 +380,18 @@ a {
   pointer-events: none;
 }
 
-/* the jelly light spot (--pin-caustic 1): the dome focuses the light into a bright patch in its shadow, under its
-   lower right; 0 in the other looks */
+/* the jelly light spot (--pin-caustic 1): light passing through the green dome lands as a faint, soft green glow on
+   the dock just under it, centred and wider than tall, with no white core; 0 in the other looks */
 .dock__mine::after {
   content: "";
   position: absolute;
-  left: 52%;
-  bottom: -10px;
-  width: 50%;
-  height: 14px;
+  left: 18%;
+  bottom: -7px;
+  width: 64%;
+  height: 9px;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(255, 255, 255, 1) 0, rgba(214, 255, 228, 0.95) 28%, rgba(62, 219, 138, 0.32) 62%, rgba(62, 219, 138, 0) 100%);
+  background: radial-gradient(closest-side, rgba(150, 240, 186, 0.55) 0, rgba(62, 219, 138, 0.22) 55%, rgba(62, 219, 138, 0) 100%);
+  filter: blur(2px);
   opacity: var(--pin-caustic, 0);
   pointer-events: none;
 }
