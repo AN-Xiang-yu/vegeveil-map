@@ -1,0 +1,7 @@
+{
+ "calendar_start": "20261223",
+ "calendar_end": "20270124",
+ "published": "2026-12-26T16:53:00Z",
+ "source": "https://eu.ftp.opendatasoft.com/stif/GTFS/IDFM-gtfs.zip",
+ "note": "Copied from the feed field of network.json by tools/build_transit.py: the calendar of the bundled GTFS and its publication (HTTP Last-Modified). The planner makes no leave-by claim outside this calendar or once the file is older than 30 days."
+}

@@ -1161,7 +1161,32 @@ def build(zip_path: pathlib.Path, out_dir: pathlib.Path, date_texts: dict[str, s
         sizes[name] = len(data)
         sizes[name + '.gz'] = len(gzip.compress(data, compresslevel=6, mtime=0))
     write_sources(out_dir / 'SOURCES.md', dates, feed_start, feed_end, published, looked, rail_counts, bus_counts, sizes)
+    write_feed(out_dir / 'feed.json', feed)
     return {'dates': {day: date.isoformat() for day, date in dates.items()}, 'rail': rail_counts, 'bus': bus_counts, 'bytes': sizes}
+
+
+def write_feed(path: pathlib.Path, feed: dict[str, str]) -> None:
+    """Write feed.json, the small file the planner reads (js/planner/service-day.js): the bundled feed's calendar and
+    its publication time, so no leave-by claim is made outside the calendar or once the file is older than 30 days.
+
+    Args:
+        path: The file to write.
+        feed: Source, calendar_start, calendar_end and published of the feed.
+
+    Returns:
+        None.
+    """
+    published: str = feed['published'].split(' ')[0]
+    value: dict[str, str] = {
+        'calendar_start': feed['calendar_start'],
+        'calendar_end': feed['calendar_end'],
+        'published': published,
+        'source': feed['source'],
+        'note': 'Copied from the feed field of network.json by tools/build_transit.py: the calendar of the bundled GTFS and its '
+                'publication (HTTP Last-Modified). The planner makes no leave-by claim outside this calendar or once the file '
+                'is older than 30 days.',
+    }
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding='utf-8')
 
 
 def write_sources(path: pathlib.Path, dates: dict[str, datetime.date], feed_start: str, feed_end: str, published: str, looked: dict[str, dict[str, tuple[int, int]]],
