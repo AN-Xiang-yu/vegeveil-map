@@ -1,16 +1,17 @@
 /**
- * 我的: the dietary profile, saved venues, the user's own checks and notes, the language, the look, a plain statement
+ * 我的: the dietary profile, the user's lists of saved places (js/ui/places.js), the user's own checks and notes, the language, the look, a plain statement
  * of what the app shows, sources and licences, and clearing what this device keeps.
  * Each part is its own block and is drawn again when the state keys it shows change.
  */
-import { data, state, set, subscribe, dietFit, venueOf, clearSaved, distanceOf, openState, minutesLeft, FAR_WALK, hereIsReal } from '../store.js';
-import { registerScreen, openOverlay, showVenue, toast, LOOKS, setLook, guardTaps, setLanguage } from '../shell.js';
+import { data, state, subscribe, clearSaved } from '../store.js';
+import { registerScreen, openOverlay, LOOKS, setLook, guardTaps, setLanguage } from '../shell.js';
 import { t, tn, currentLang, LANGS, LANG_NAMES, LANG_TAGS } from '../i18n.js';
-import { KIND, BASE, AVOID_OPTIONS, profileLine, wayWords } from '../labels.js';
+import { BASE, AVOID_OPTIONS, profileLine } from '../labels.js';
 import { icon } from '../icons.js';
 import { avatar } from '../avatars.js';
 import { html, raw, mount, on, qs, qsa, reducedMotion } from '../dom.js';
 import { checkTally, CONFIRMS_NEEDED } from '../trust.js';
+import { listsMarkup, backupMarkup, openPlace, setOnly, dropList, exportFile, importFile } from './places.js';
 
 /**
  * @typedef {import('../store.js').Venue} Venue
@@ -19,7 +20,7 @@ import { checkTally, CONFIRMS_NEEDED } from '../trust.js';
  * @typedef {{name: string, keys: string[], draw: () => string, page: 'main' | 'settings'}} Block
  * @typedef {{root: HTMLElement | null, visible: boolean, clearing: boolean, mapOpen: boolean,
  *   lookState: 'idle' | 'loading' | 'ready' | 'failed', lookTokens: Record<string, Record<string, string>>,
- *   datasets: Dataset[], datasetsRead: boolean, page: 'main' | 'settings'}} Ui
+ *   datasets: Dataset[], datasetsRead: boolean, page: 'main' | 'settings', openList: string}} Ui
  */
 
 /**
@@ -60,7 +61,7 @@ const MAP_LICENCE = { odbl: 'https://opendatacommons.org/licenses/odbl/1-0/', po
  * or another view.
  * @type {string[]}
  */
-const SHIFTING = ['venue', 'unsave', 'clear', 'clear-no'];
+const SHIFTING = ['place', 'list-delete', 'clear', 'clear-no'];
 
 /** The figure of the user's own head block (a vegetable, never a person). @type {{kind: string, bg: number}} */
 const SELF_FACE = { kind: 'radish', bg: 0 };
@@ -79,6 +80,7 @@ const ui = {
   datasets: DATASETS,
   datasetsRead: false,
   page: 'main',
+  openList: '',
 };
 
 /**
@@ -89,7 +91,7 @@ const ui = {
  */
 const BLOCKS = [
   { name: 'id', keys: [], draw: idMarkup, page: 'main' },
-  { name: 'saved', keys: ['saved', 'profile', 'here'], draw: savedMarkup, page: 'main' },
+  { name: 'saved', keys: ['places'], draw: () => listsMarkup(ui.openList, (text) => titleMarkup(text)), page: 'main' },
   /* 语言 stays on the first page: someone who cannot read the page needs it most */
   { name: 'lang', keys: [], draw: langMarkup, page: 'main' },
   { name: 'more', keys: [], draw: moreMarkup, page: 'main' },
@@ -97,24 +99,10 @@ const BLOCKS = [
   { name: 'help', keys: ['myChecks', 'myFeedback'], draw: helpMarkup, page: 'settings' },
   { name: 'about', keys: [], draw: aboutMarkup, page: 'settings' },
   { name: 'privacy', keys: [], draw: privacyMarkup, page: 'settings' },
+  { name: 'backup', keys: [], draw: () => backupMarkup((text) => titleMarkup(text)), page: 'settings' },
   { name: 'sources', keys: [], draw: sourcesMarkup, page: 'settings' },
   { name: 'reset', keys: [], draw: resetMarkup, page: 'settings' },
 ];
-
-/**
- * Read the saved venue ids, whatever was restored from storage: text ids only, each once.
- * @returns {string[]} The ids in the order they were added.
- */
-function savedIds() {
-  /** @type {unknown} */
-  const value = state.saved;
-  /** @type {string[]} */
-  const ids = [];
-  for (const id of Array.isArray(value) ? value : []) {
-    if (typeof id === 'string' && id !== '' && !ids.includes(id)) ids.push(id);
-  }
-  return ids;
-}
 
 /**
  * Tell whether a stored list item is a record (a plain object) rather than text, a number, a list or nothing.
@@ -198,80 +186,6 @@ function idMarkup() {
       <button class="btn" type="button" data-me-act="profile" data-focus="profile">${t('list.editDiet')}</button>
       <button class="btn" type="button" data-me-act="card" data-focus="card">${t('dock.card')}</button>
     </div>`;
-}
-
-/**
- * Build one compact row of a saved venue with a control that takes it off the list.
- * @param {string} id Venue id.
- * @returns {string} Markup of the row.
- */
-function venueMarkup(id) {
-  /** @type {Venue | null} */
-  const venue = venueOf(id);
-  /** @type {string} */
-  const verb = t('me.unsave');
-  if (!venue) {
-    return html`
-      <li class="me-row">
-        <div class="me-row__main"><p class="me-gone">${t('me.goneReal')}</p></div>
-        <button class="icon-btn me-remove" type="button" aria-label="${verb}" data-me-act="unsave" data-id="${id}">${raw(icon('close', { size: 18 }))}</button>
-      </li>`;
-  }
-  /** @type {{label: string, mark: string} | undefined} */
-  const kind = KIND[venue.kind];
-  /** @type {import('../store.js').DietFit} */
-  const fit = dietFit(venue, profileOf());
-  return html`
-    <li class="me-row">
-      <button class="me-row__main me-venue" type="button" data-me-act="venue" data-id="${venue.id}" data-focus="saved-${venue.id}">
-        <span class="me-venue__name">${venue.name}</span>
-        <span class="me-venue__facts">
-          ${kind ? html`<span class="tag tag--${kind.mark}">${kind.label}</span>` : ''}
-          ${fit.short && (!kind || fit.short !== kind.label) ? html`<span class="me-venue__fit" data-ok="${String(fit.level === 'fits')}">${fit.short}</span>` : ''}
-        </span>
-        <span class="me-venue__more">${raw(venueFacts(venue))}</span>
-      </button>
-      <button class="icon-btn me-remove" type="button" aria-label="${t('me.removeLabel', { verb, name: venue.name })}" data-me-act="unsave" data-id="${venue.id}">${raw(icon('close', { size: 18 }))}</button>
-    </li>`;
-}
-
-/**
- * Build the facts line of a saved venue, the same facts a list row gives, so two places can be compared one above
- * the other: walking time (or distance when far), price level and the open state at the Paris time now.
- * @param {Venue} venue The venue.
- * @returns {string} Markup of the facts, separated by middle dots.
- */
-function venueFacts(venue) {
-  /** @type {{meters: number, minutes: number, street?: boolean}} */
-  const distance = distanceOf(venue);
-  /** @type {number} */
-  const price = Math.max(0, Math.min(3, Math.round(Number(venue.price) || 0)));
-  /** @type {{open: boolean, label: string, unknown?: boolean}} */
-  const open = openState(venue);
-  /** @type {number} */
-  const left = minutesLeft(venue);
-  /** @type {string[]} */
-  const parts = [];
-  /** @type {string} */
-  const way = wayWords(distance, hereIsReal(), FAR_WALK);
-  if (way) parts.push(html`${way}`);
-  if (price) parts.push(html`<span aria-hidden="true">${'€'.repeat(price)}</span><span class="sr-only">${t('list.price', { price })}</span>`);
-  parts.push(left ? html`${tn('list.closesIn', left)}` : html`${open.label}`);
-  return html`${parts.map((part, index) => html`${index ? ' · ' : ''}${part}`)}`;
-}
-
-/**
- * Build the block of saved venues.
- * @returns {string} Markup of the block.
- */
-function savedMarkup() {
-  /** @type {string[]} */
-  const ids = savedIds();
-  return html`
-    ${titleMarkup(ids.length ? `${t('me.saved')} · ${ids.length}` : t('me.saved'))}
-    ${ids.length
-    ? html`<ul class="me-list">${ids.map((id) => venueMarkup(id))}</ul>`
-    : html`<p class="me-empty">${t('me.saved.none')}</p>`}`;
 }
 
 /**
@@ -711,16 +625,6 @@ function clearData() {
 }
 
 /**
- * Take a venue off the saved list.
- * @param {string} id Venue id.
- * @returns {void}
- */
-function dropVenue(id) {
-  set({ saved: savedIds().filter((item) => item !== id) });
-  toast(t('me.unsaved'));
-}
-
-/**
  * Handle a click on any control of the screen. After an action that puts something else under the finger (a confirm
  * step, the next row moving up, another view), the second tap of a double tap is ignored; folds stay where they are,
  * so they need no guard (and the dialogs guard themselves).
@@ -737,8 +641,15 @@ function onAct(_event, target) {
   if (act === 'profile') openOverlay('profile');
   else if (act === 'card') openOverlay('card');
   else if (act === 'feedback') openOverlay('feedback');
-  else if (act === 'venue') showVenue(id);
-  else if (act === 'unsave') dropVenue(id);
+  else if (act === 'list') {
+    ui.openList = ui.openList === id ? '' : id;
+    redraw('saved', `list-${id}`);
+  } else if (act === 'place') openPlace(id);
+  else if (act === 'list-delete') {
+    ui.openList = '';
+    dropList(id);
+    redraw('saved', 'list-want');
+  } else if (act === 'places-export') exportFile();
   else if (act === 'lang') setLanguage(id);
   else if (act === 'settings') showPage('settings');
   else if (act === 'back') showPage('main');
@@ -837,6 +748,15 @@ function mountScreen(root) {
   on(root, 'click', '[data-me-act]', onAct);
   root.addEventListener('keydown', onKey);
   on(root, 'change', '.me-pick__input', onLook);
+  on(root, 'change', '[data-me-only]', (_event, target) => setOnly(target.dataset.meOnly || '', /** @type {HTMLInputElement} */ (target).checked));
+  on(root, 'change', '[data-me-import]', (_event, target) => {
+    /** @type {HTMLInputElement} */
+    const input = /** @type {HTMLInputElement} */ (target);
+    /** @type {File | undefined} */
+    const file = input.files ? input.files[0] : undefined;
+    input.value = '';
+    if (file) importFile(file);
+  });
   loadLooks();
   loadDatasets();
 }

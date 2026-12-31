@@ -10,6 +10,7 @@
  * @type {string[]}
  */
 const MODULES = [
+  './ui/places.js',
   './map.js',
   './ui/filters.js',
   './ui/list.js',

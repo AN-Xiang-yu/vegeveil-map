@@ -66,6 +66,7 @@
  *   kept on this device, never sent.
  */
 
+import { clearPlaces } from './places.js';
 import { KIND, CAT, AVOID_OPTIONS, avoidLabel, itemWord, coveredByBase, inParis, placeWords, DEPARTMENTS, foldText, departmentOfWord } from './labels.js';
 import { synonymOf, synonymMatches, arrOfWord, fuzzyHit, placeIndexOf, placeOfQuery } from './search-words.js';
 import { loadWalkNet, streetMetres, walkRoute, WALK_SPEED } from './walk-route.js';
@@ -208,7 +209,7 @@ export const data = {
  *   sort: 'distance' | 'fit' | 'name', profile: Profile, saved: string[], sheet: 'peek' | 'half' | 'full',
  *   mapView: {lng: number, lat: number, zoom: number} | null, look: string, walkNet: boolean,
  *   myChecks: Record<string, VenueCheck>, myFeedback: FeedbackNote[], lang: 'zh' | 'fr' | 'en', here: number,
- *   dietAsked: boolean}}
+ *   dietAsked: boolean, places: number}}
  *   walkNet turns true once the street network for walking routes has loaded (not saved); here counts the changes
  *   of data.here, so screens can follow a new position (not saved: the position is never kept on the device);
  *   myChecks and myFeedback are the user's answers to the community check and feedback notes, kept on this device
@@ -233,6 +234,8 @@ export const state = {
   /* the language of the interface, saved as `lang` (js/i18n.js reads the same field before the page draws) */
   lang: currentLang(),
   here: 0,
+  /* counts the changes of the user's saved places (js/places.js keeps them under their own key; not saved here) */
+  places: 0,
   /* true once the first-visit question about the diet was answered or skipped (js/ui/profile.js) */
   dietAsked: false,
 };
@@ -354,7 +357,7 @@ function persist(override) {
 
 /**
  * Remove the saved state from this device and stop saving until the page is loaded again
- * (for "清除本机数据", which reloads the page right after).
+ * (for "清除本机数据", which reloads the page right after), the saved places (js/places.js) included.
  * @returns {void}
  */
 export function clearSaved() {
@@ -365,6 +368,7 @@ export function clearSaved() {
   } catch (error) {
     /* storage can be unavailable; then there is nothing to remove */
   }
+  clearPlaces();
 }
 
 /**

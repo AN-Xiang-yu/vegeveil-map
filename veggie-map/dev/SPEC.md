@@ -56,7 +56,15 @@ Modules do not import each other. They talk through the store and through these 
 - `vm:fit`: fit all listed results in view (the search field sends it on Enter). A fitted camera is flat at city zoom and takes the look's tilt again from street zoom on.
 - `vm:theme`: fired after the theme tokens change; the map re-reads its colours.
 
-Extra state keys (all saved): `myChecks` and `myFeedback` (the community check and the feedback notes, on this device only).
+Extra state keys (all saved): `myChecks` and `myFeedback` (the community check and the feedback notes, on this device only). `places` (not saved) counts the changes of the user's saved places, which `js/places.js` keeps under its own versioned key.
+
+Saved places, like the saved lists of Google Maps (`js/places.js` for the model and its storage, `js/ui/places.js` for the sheet, the card and the parts of 我的, `js/map-places.js` for the map layer and the long press):
+- A place has a name, an optional note and one list: 想去 (orange, flag), 去过 (blue, check), 喜欢 (pink, heart), or a list the user named (its own colour, bookmark icon). It is a marker dropped on the map or a venue saved from its page (`venueId`; it follows the venue's position).
+- A long press (500 ms, `LONG_PRESS_MS`, finger moving under 10 px) or a right click on the map opens the 添加标记 sheet: 名字 (filled with the name of the nearest venue within 30 m, `NEAR_METERS`, with a line saying so; keeping that name saves the venue itself), 备注 (optional), and the list chips with 新列表…. A grey dashed bookmark marks the spot while the sheet is open. A press on a venue that is already saved opens its 编辑标记 sheet instead. For keyboard users the map buttons hold 添加标记 (`.map-add`, out of sight until it has the focus), which drops the marker in the middle of the free part of the map.
+- On a venue page the heart is 保存: it opens the same sheet (保存到列表) with the venue's list chosen and 从列表移除; its label says the list (已保存在“喜欢”).
+- On the map, saved places are bookmarks in their list's colour with the name under them (from zoom 12.5), in their own symbol layer above the venues' pins and under the same collision rules; a saved venue's own badge gives way to its bookmark. A tap on a saved venue's bookmark opens the venue; on a marker it opens its card: name, list, note, 路线 (opens the way in the phone's maps app, `geo:` in the Android app, OpenStreetMap directions in a browser; nothing leaves the device before that tap), 编辑, 删除 (with an inline confirm step).
+- 我的 shows 我的列表: each list with its count; an open list shows its places (a venue opens its page, a marker opens the map there and its card), 在地图上只看这个列表 (the map then shows only that list's bookmarks, hides the venues, frames the list and shows the chip 只看：<list> with 显示全部), and for a named list 删除这个列表 (its places move to 想去). 设置与关于 holds the backup: 导出 JSON (a file download) and 导入 JSON (adds lists by name and places that are not there yet).
+- Storage: `localStorage['veggie-map:places:v1']` (`PLACES_KEY`, format version 1), cleaned on every read and import (`cleanPlaces`: known lists, usable positions, unique ids, size limits). On a device without that key, the venues of the old 收藏 heart (`state.saved`) move once into 喜欢 (`migrateSaved`). Nothing is sent to a server. 清除本机数据 removes the key too.
 
 ### Overlays
 
@@ -112,7 +120,7 @@ Any element with `data-overlay-close` closes the overlay. When it opens, the she
 
 Its job: within three seconds a person knows whether the place may suit them, whether it is open and how to get there; then they can act. Everything on it comes from the data files; nothing is invented. Order: the sticky top row (返回列表); name; kind, cuisine, place; the evidence strip (素食程度, 营业, 步行 or 离市中心); the fit line; actions; 按你的忌口; the OpenStreetMap facts; the weekly hours; the community check (还开着吗？还是素的吗？); 地址和链接; 评价; the attribution footer.
 
-- Actions: 给店员看, 收藏, 分享, and only real contact actions: 看官网 when the venue has a website and 打电话 (a `tel:` link) when it has a phone (`contactLinks` in `js/ui/venue-real.js`). When OpenStreetMap says the place takes reservations they read 接受订位 · 看官网 and 接受订位 · 打电话 and the first one is the main button; otherwise 给店员看 is (`cardLeads`). With neither website nor phone there is no contact action. The app never books and never shows a booking confirmation.
+- Actions: 给店员看, 保存 (see "Saved places"), 分享, and only real contact actions: 看官网 when the venue has a website and 打电话 (a `tel:` link) when it has a phone (`contactLinks` in `js/ui/venue-real.js`). When OpenStreetMap says the place takes reservations they read 接受订位 · 看官网 and 接受订位 · 打电话 and the first one is the main button; otherwise 给店员看 is (`cardLeads`). With neither website nor phone there is no contact action. The app never books and never shows a booking confirmation.
 - 评价: `reviewsMarkup` says 这家店还没有评价。 with a line that the app shows no star ratings and no sample reviews, and offers 告诉我们你的体验 (the 给我们提意见 dialog, saved on this device only). There is no rating, sort by rating or reviewer anywhere.
 - 怎么去 (`js/ui/venue-nav.js`): without a shared position it gives no route and asks for one (用我的位置).
 

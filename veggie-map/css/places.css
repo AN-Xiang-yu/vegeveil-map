@@ -1,0 +1,294 @@
+/* ---------- the user's saved places (js/ui/places.js, js/map-places.js) ---------- */
+
+/* 添加标记 for keyboard users: out of sight until it has the focus, then a pill beside the map buttons */
+.map-add {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.map-add:focus-visible,
+.map-add:focus {
+  right: calc(100% + 10px);
+  width: auto;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  overflow: visible;
+  clip-path: none;
+  gap: 8px;
+  background: var(--card-bg);
+  box-shadow: var(--shadow-2);
+}
+
+/* the list choice: chips in the list's colour */
+.place-lists__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.place-chip {
+  position: relative;
+  display: inline-flex;
+}
+
+.place-chip input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.place-chip__face {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: var(--w-strong);
+  font-size: var(--fs-s);
+}
+
+.place-chip__face svg {
+  color: var(--list, var(--ink-3));
+}
+
+.place-chip input:checked + .place-chip__face {
+  border-color: var(--list, var(--ink));
+  background: color-mix(in srgb, var(--list, var(--ink)) 14%, var(--paper));
+  box-shadow: inset 0 0 0 1px var(--list, var(--ink));
+}
+
+.place-chip input:focus-visible + .place-chip__face {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.place-chip--new .place-chip__face {
+  border-style: dashed;
+}
+
+.place-newlist {
+  margin-top: 6px;
+}
+
+.place-near {
+  color: var(--accent-text);
+}
+
+.place-foot__row {
+  display: flex;
+  gap: 10px;
+}
+
+.place-foot__row .btn {
+  min-height: 48px;
+}
+
+/* the card of a saved place */
+.place-card__name {
+  overflow-wrap: anywhere;
+}
+
+.place-card__list {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+}
+
+.place-card__list svg {
+  color: var(--list);
+}
+
+.place-card__note {
+  margin-bottom: 14px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.place-card__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.place-card__acts .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+}
+
+/* 我的列表 in 我的 */
+.place-list {
+  display: block;
+  padding: 0;
+}
+
+.place-list__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.place-list__mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px 9px 4px 4px;
+  background: var(--list);
+  color: #ffffff;
+}
+
+.place-list__name {
+  flex: 1;
+  min-width: 0;
+  font-weight: var(--w-strong);
+}
+
+.place-list__count {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.place-list__go {
+  display: inline-grid;
+  color: var(--ink-3);
+}
+
+.place-list__body {
+  display: grid;
+  gap: 8px;
+  padding: 0 0 14px 40px;
+}
+
+.place-items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.place-item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: var(--row-rule);
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.place-item__name {
+  font-weight: var(--w-strong);
+}
+
+.place-item__note {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.place-only {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.place-only input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--list);
+}
+
+.place-import {
+  position: relative;
+  cursor: pointer;
+}
+
+.place-import:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* 只看：<list> on the map, under the filters row */
+.places-only {
+  position: absolute;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 128px);
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 4px 4px 4px 12px;
+  border: 2px solid var(--list);
+  border-radius: var(--r-pill);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-2);
+  color: var(--ink);
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  transform: translateX(-50%);
+}
+
+.places-only__mark {
+  display: inline-grid;
+  color: var(--list);
+}
+
+.places-only__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.places-only__off {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.app:not([data-tab="map"]) .places-only {
+  display: none;
+}

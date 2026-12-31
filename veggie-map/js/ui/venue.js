@@ -4,7 +4,8 @@
  * centre key 出发 opens.
  * The app has no ratings, sample reviews or booking flow: a page only shows what the venue's own listing says.
  */
-import { state, subscribe, toggleIn, venueOf, distanceOf } from '../store.js';
+import { state, subscribe, venueOf, distanceOf } from '../store.js';
+import { saveVenue, venueSaveState } from './places.js';
 import { routeMode } from '../nav.js';
 import { registerScreen, openOverlay, hideVenue, toast } from '../shell.js';
 import { html, raw, mount, qs, on, reducedMotion } from '../dom.js';
@@ -91,7 +92,7 @@ function missingMarkup() {
 }
 
 /**
- * Show whether the venue is saved, on its button.
+ * Show whether the venue is saved, and in which list, on its 保存 button; the heart pops once when it was just saved.
  * @returns {void}
  */
 function syncSaved() {
@@ -100,10 +101,14 @@ function syncSaved() {
   /** @type {HTMLElement | null} */
   const label = button ? qs('[data-part="save-label"]', button) : null;
   if (!button || !drawnId) return;
-  /** @type {boolean} */
-  const saved = state.saved.includes(drawnId);
-  button.setAttribute('aria-pressed', String(saved));
-  if (label) label.textContent = saved ? t('venue.saved') : t('venue.save');
+  /** @type {{saved: boolean, label: string}} */
+  const saved = venueSaveState(drawnId);
+  if (saved.saved && button.getAttribute('aria-pressed') === 'false' && button.dataset.drawn === drawnId) pop(qs('.venue-act__icon', button));
+  button.dataset.drawn = drawnId;
+  button.setAttribute('aria-pressed', String(saved.saved));
+  button.setAttribute('aria-label', saved.label);
+  button.title = saved.label;
+  if (label) label.textContent = saved.saved ? t('venue.saved') : t('venue.save');
 }
 
 /**
@@ -297,10 +302,8 @@ function runAction(act, button) {
   } else if (act === 'copy-address') copyAddress(venue);
   else if (act === 'share') share(venue);
   else if (act === 'save') {
-    /** @type {boolean} */
-    const saved = toggleIn('saved', venue.id);
-    if (saved) pop(qs('.venue-act__icon', button));
-    toast(saved ? t('venue.saved') : t('me.unsaved'));
+    button.focus({ preventScroll: true });
+    saveVenue(venue.id);
   } else if (act === 'share-close') {
     /** @type {HTMLElement | null} */
     const panel = root ? qs('[data-part="share"]', root) : null;
@@ -393,7 +396,7 @@ function hide() {
  */
 function onState(keys) {
   if (!active) {
-    if (['profile', 'mine', 'saved', 'walkNet', 'here'].some((key) => keys.has(key))) stale = true;
+    if (['profile', 'mine', 'walkNet', 'here'].some((key) => keys.has(key))) stale = true;
     return;
   }
   /** @type {Venue | null} */
@@ -402,7 +405,7 @@ function onState(keys) {
   if (keys.has('profile') || keys.has('mine')) drawMine(venue);
   /* a position read after the page was drawn (a deep link) changes the walk of the open line */
   if (keys.has('here') && root) drawRealOpen(root, venue);
-  if (keys.has('saved')) syncSaved();
+  if (keys.has('places')) syncSaved();
 }
 
 /**

@@ -196,3 +196,117 @@ export function drawBadge(spec, colors) {
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
   return { width: canvas.width, height: canvas.height, data: new Uint8ClampedArray(pixels.data.buffer) };
 }
+
+/* ---------- the user's own saved places ---------- */
+
+/** The prefix of the ids of the saved places' bookmark images. @type {string} */
+export const MARK_PREFIX = 'vmp|';
+/** Width of the bookmark, in CSS pixels. @type {number} */
+export const MARK_WIDTH = 24;
+/** Height of the bookmark down to the tip of its notch, in CSS pixels. @type {number} */
+export const MARK_HEIGHT = 30;
+
+/**
+ * Name the bookmark image of a saved place.
+ * @param {string} color The list's colour, "#rrggbb", or "draft" for the grey one of a marker being added.
+ * @param {string} icon The white icon inside (an alias of js/icons.js).
+ * @returns {string} The image id, for example "vmp|#d6406f|heart".
+ */
+export function markId(color, icon) {
+  return `${MARK_PREFIX}${color}|${icon}`;
+}
+
+/**
+ * Read a bookmark image id back.
+ * @param {string} id An image id.
+ * @returns {{color: string, icon: string} | null} The colour and the icon, or null when it is not a bookmark's id.
+ */
+export function readMarkId(id) {
+  if (!String(id).startsWith(MARK_PREFIX)) return null;
+  /** @type {string[]} */
+  const parts = String(id).slice(MARK_PREFIX.length).split('|');
+  if (parts.length !== 2 || !(/^#[0-9a-f]{6}$/i.test(parts[0]) || parts[0] === 'draft')) return null;
+  return { color: parts[0], icon: parts[1] };
+}
+
+/**
+ * Draw the bookmark of a saved place: a ribbon in the list's colour with a notch at its foot, a white edge, a soft
+ * shadow and a white icon. Its foot (the tip of the notch's sides) stands on the place.
+ * @param {string} color The list's colour, or "draft" for grey with a dashed edge.
+ * @param {string} icon The icon's alias.
+ * @returns {BadgeImage | null} The pixels, or null when the browser cannot draw on a canvas.
+ */
+export function drawBookmark(color, icon) {
+  /** @type {number} */
+  const width = MARK_WIDTH + 6;
+  /** @type {number} */
+  const height = MARK_HEIGHT + SHADOW_ROOM + 2;
+  /** @type {HTMLCanvasElement} */
+  const canvas = document.createElement('canvas');
+  canvas.width = width * BADGE_RATIO;
+  canvas.height = height * BADGE_RATIO;
+  /** @type {CanvasRenderingContext2D | null} */
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.scale(BADGE_RATIO, BADGE_RATIO);
+  /** @type {number} */
+  const left = 3;
+  /** @type {number} */
+  const top = 2;
+  /** @type {number} */
+  const r = 6;
+  /**
+   * Trace the ribbon's outline: rounded at the top, a notch at the foot.
+   * @type {() => void}
+   */
+  const trace = () => {
+    ctx.beginPath();
+    ctx.moveTo(left + r, top);
+    ctx.lineTo(left + MARK_WIDTH - r, top);
+    ctx.arcTo(left + MARK_WIDTH, top, left + MARK_WIDTH, top + r, r);
+    ctx.lineTo(left + MARK_WIDTH, top + MARK_HEIGHT);
+    ctx.lineTo(left + MARK_WIDTH / 2, top + MARK_HEIGHT - 7);
+    ctx.lineTo(left, top + MARK_HEIGHT);
+    ctx.lineTo(left, top + r);
+    ctx.arcTo(left, top, left + r, top, r);
+    ctx.closePath();
+  };
+  /** @type {boolean} */
+  const draft = color === 'draft';
+  ctx.save();
+  ctx.shadowColor = 'rgba(11, 61, 34, 0.28)';
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 1.5;
+  trace();
+  ctx.fillStyle = draft ? '#8a948e' : color;
+  ctx.fill();
+  ctx.restore();
+  trace();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#ffffff';
+  if (draft) ctx.setLineDash([3, 2]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  /* a soft light along the top, the same light as the badges */
+  ctx.save();
+  trace();
+  ctx.clip();
+  /** @type {CanvasGradient} */
+  const light = ctx.createLinearGradient(0, top, 0, top + MARK_HEIGHT);
+  light.addColorStop(0, 'rgba(255, 255, 255, 0.35)');
+  light.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = light;
+  ctx.fillRect(left, top, MARK_WIDTH, MARK_HEIGHT);
+  ctx.restore();
+  /** @type {number} */
+  const iconSize = 13;
+  ctx.save();
+  ctx.translate(left + (MARK_WIDTH - iconSize) / 2, top + 5);
+  ctx.scale(iconSize / 256, iconSize / 256);
+  ctx.fillStyle = '#ffffff';
+  for (const d of pathsOf(icon)) ctx.fill(new Path2D(d));
+  ctx.restore();
+  /** @type {ImageData} */
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return { width: canvas.width, height: canvas.height, data: new Uint8ClampedArray(pixels.data.buffer) };
+}

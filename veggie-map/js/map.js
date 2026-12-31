@@ -44,7 +44,9 @@ import { askPosition, positionIfGranted } from './ui/venue-nav.js';
 import { createHop, riseFor } from './map-hop.js';
 import { frameShift, hopInset, tapsQuietUntil } from './frame.js';
 import { pinIconOf, pinCategory, shortName, countPill, rankPins } from './pin-labels.js';
-import { badgeId, readBadgeId, drawBadge, BADGE_RATIO, BADGE_SIZE, BADGE_TOP } from './pin-badges.js';
+import { badgeId, readBadgeId, drawBadge, readMarkId, drawBookmark, BADGE_RATIO, BADGE_SIZE, BADGE_TOP, MARK_HEIGHT } from './pin-badges.js';
+import { addPlaceLayers, placeFeatures as savedPlaceFeatures, savedVenueIds, watchLongPress, MY_PINS, MY_PLACES } from './map-places.js';
+import { places } from './places.js';
 
 /**
  * @typedef {import('./store.js').Venue} Venue
@@ -1336,6 +1338,7 @@ function buildStyle(current) {
   layers.push(...routeLayers(current));
   layers.push(...dotLayers(current));
   addPendingLayers(sources, layers, current);
+  addPlaceLayers(sources, layers, { inkColor: current.dots.ink, font: FONT });
   /** @type {Map<string, StyleLayer>} */
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
   for (const [id, name, key] of PAINT) {
@@ -1580,9 +1583,11 @@ function addMissingBadge(event) {
   const id = String(event && event.id ? event.id : '');
   /** @type {import('./pin-badges.js').BadgeSpec | null} */
   const spec = readBadgeId(id);
-  if (!map || !spec || !look || badgeImages.has(id)) return;
+  /** @type {{color: string, icon: string} | null} */
+  const mark = spec ? null : readMarkId(id);
+  if (!map || (!spec && !mark) || !look || badgeImages.has(id)) return;
   /** @type {import('./pin-badges.js').BadgeImage | null} */
-  const image = drawBadge(spec, badgeColors(look, spec.tone));
+  const image = spec ? drawBadge(spec, badgeColors(look, spec.tone)) : mark ? drawBookmark(mark.color, mark.icon) : null;
   if (!image) return;
   /** @type {any} */
   const live = map;
@@ -1604,14 +1609,98 @@ function dropBadges() {
 }
 
 /**
- * Hide the compact pin of the selected venue, which has its own larger DOM pin with its name always shown.
+ * Hide the compact pin of the selected venue, which has its own larger DOM pin with its name always shown, and of the
+ * saved venues, whose bookmark stands in its place.
  * @returns {void}
  */
 function syncPinFilter() {
   if (!map || !map.getLayer(PINS)) return;
   /** @type {any} */
   const live = map;
-  live.setFilter(PINS, ['!=', ['get', 'id'], state.selectedId || '']);
+  /** @type {string[]} */
+  const hidden = [state.selectedId || '', ...savedVenueIds(places())];
+  live.setFilter(PINS, ['!', ['in', ['get', 'id'], ['literal', hidden]]]);
+}
+
+/** The long-press watch of the map's canvas (watchLongPress), once the map runs. @type {{quietClick: () => boolean} | null} */
+let pressWatch = null;
+/** The marker being added (its sheet is open), or null. @type {{lon: number, lat: number, name: string} | null} */
+let placeDraft = null;
+/** The layers of the venues, hidden while one list of saved places is shown alone. @type {string[]} */
+const VENUE_LAYERS = [DOT_HIT, DOT_SHADOW, DOTS, DOT_SHINE, PINS, PENDING_HIT, 'pending-dots'];
+
+/**
+ * Hand the saved places (js/places.js) to their bookmark layer, hide the badges of the saved venues, and hide the
+ * venues while one list is shown alone. Waits for the style when it is not ready.
+ * @returns {void}
+ */
+function feedPlaces() {
+  /** @type {{setData: (content: FeatureCollection) => void} | undefined} */
+  const source = map ? map.getSource(MY_PLACES) : undefined;
+  if (!source) {
+    if (styleReady) styleReady.then(() => map && map.getSource(MY_PLACES) && feedPlaces());
+    return;
+  }
+  /** @type {import('./places.js').Places} */
+  const model = places();
+  source.setData(savedPlaceFeatures(model, venueOf, placeDraft, placeDraft ? placeDraft.name : ''));
+  syncPinFilter();
+  for (const id of VENUE_LAYERS) {
+    if (map && map.getLayer(id)) map.setLayoutProperty(id, 'visibility', model.only ? 'none' : 'visible');
+  }
+  if (mapEl) mapEl.dataset.only = model.only ? 'true' : 'false';
+}
+
+/**
+ * Bring a saved place into the middle of the free part of the map, at street zoom.
+ * @param {number} lon Longitude.
+ * @param {number} lat Latitude.
+ * @returns {void}
+ */
+export function showSpot(lon, lat) {
+  if (!map || !Number.isFinite(lon) || !Number.isFinite(lat)) return;
+  measure();
+  moveTo(cameraAt(lon, lat, Math.max(map.getZoom(), 16), currentLean(), 0), 'fly');
+}
+
+/**
+ * Frame the places of a list shown alone (在地图上只看这个列表) in the free part of the map; one place is brought
+ * to the middle at street zoom.
+ * @param {Array<{lon: number, lat: number}>} spots The places.
+ * @returns {void}
+ */
+function fitSpots(spots) {
+  /** @type {Array<{lon: number, lat: number}>} */
+  const usable = spots.filter((spot) => Number.isFinite(spot.lon) && Number.isFinite(spot.lat));
+  if (!map || !look || !usable.length) return;
+  if (usable.length === 1) {
+    showSpot(usable[0].lon, usable[0].lat);
+    return;
+  }
+  measure();
+  measureChrome();
+  moveTo(fitView(usable.map((spot) => ({ mx: mercX(spot.lon), my: mercY(spot.lat) })), inset(free, fitRoom(look))), 'ease');
+}
+
+/**
+ * Give the place in the middle of the free part of the map (where 添加标记 drops a marker without a pointer).
+ * @returns {{lon: number, lat: number} | null} The place, or null while the map is not running.
+ */
+export function freeCentre() {
+  if (!map) return null;
+  measure();
+  /** @type {LngLat} */
+  const spot = map.unproject([(free.left + free.right) / 2, (free.top + free.bottom) / 2]);
+  return { lon: spot.lng, lat: spot.lat };
+}
+
+/**
+ * Ask for a new saved place at a point: js/ui/places.js opens its sheet (event vm:drop).
+ * @param {{lon: number, lat: number}} spot The place.
+ * @returns {void}
+ */
+function dropAt(spot) {
+  document.dispatchEvent(new CustomEvent('vm:drop', { detail: { lon: spot.lon, lat: spot.lat } }));
 }
 
 /**
@@ -3149,7 +3238,7 @@ function keepOutBoxes() {
   const host = mapEl.getBoundingClientRect();
   /** @type {Rect[]} */
   const boxes = [];
-  for (const el of qsa('#map-tools > *')) {
+  for (const el of qsa('#map-tools > .icon-btn')) {
     if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
     /** @type {Rect} */
     const r = local(el.getBoundingClientRect(), host);
@@ -4029,11 +4118,13 @@ function pinFeature(row, ranks) {
  * @returns {void}
  */
 function onMapTap(event) {
-  if (!map || !event || !event.point || performance.now() < tapsQuiet) return;
+  if (!map || !event || !event.point || performance.now() < tapsQuiet || (pressWatch && pressWatch.quietClick())) return;
   /** @type {{x: number, y: number}} */
   const at = event.point;
   /** @type {any} */
   const live = map;
+  if (openPlaceAt(at)) return;
+  if (places().only) return;
   /** @type {string[]} */
   const layers = [PINS, DOT_HIT, PENDING_HIT].filter((id) => live.getLayer(id));
   /** @type {Array<{properties?: {id?: unknown}, layer?: {id?: string}, geometry?: {coordinates?: number[]}}>} */
@@ -4058,6 +4149,43 @@ function onMapTap(event) {
     }
   }
   if (best) showVenue(best);
+}
+
+/**
+ * Open the saved place whose bookmark lies under a tap: the nearest bookmark within TAP_REACH pixels of its middle
+ * (the bookmark stands above its place). A saved venue opens its page; a marker opens its card (event vm:place).
+ * @param {{x: number, y: number}} at The tap, in the map's pixels.
+ * @returns {boolean} True when a bookmark was under the tap.
+ */
+function openPlaceAt(at) {
+  /** @type {any} */
+  const live = map;
+  if (!live || !live.getLayer(MY_PINS)) return false;
+  /** @type {Array<{properties?: {pid?: unknown, vid?: unknown}, geometry?: {coordinates?: number[]}}>} */
+  const found = live.queryRenderedFeatures([[at.x - TAP_REACH, at.y - TAP_REACH], [at.x + TAP_REACH, at.y + TAP_REACH + MARK_HEIGHT]], { layers: [MY_PINS] });
+  /** @type {{pid: string, vid: string} | null} */
+  let best = null;
+  /** @type {number} */
+  let bestScore = Infinity;
+  for (const feature of found) {
+    /** @type {Record<string, unknown>} */
+    const props = feature.properties || {};
+    /** @type {number[] | undefined} */
+    const coords = feature.geometry ? feature.geometry.coordinates : undefined;
+    if (typeof props.pid !== 'string' || !props.pid || !coords) continue;
+    /** @type {{x: number, y: number}} */
+    const spot = live.project([coords[0], coords[1]]);
+    /** @type {number} */
+    const score = Math.hypot(spot.x - at.x, spot.y - MARK_HEIGHT / 2 - at.y);
+    if (score <= TAP_REACH + MARK_HEIGHT / 2 && score < bestScore) {
+      bestScore = score;
+      best = { pid: props.pid, vid: typeof props.vid === 'string' ? props.vid : '' };
+    }
+  }
+  if (!best) return false;
+  if (best.vid && venueOf(best.vid)) showVenue(best.vid);
+  else document.dispatchEvent(new CustomEvent('vm:place', { detail: { id: best.pid } }));
+  return true;
 }
 
 /**
@@ -4699,10 +4827,15 @@ function mountTools() {
   if (!tools) return;
   mount(tools, html`
     <button class="icon-btn icon-btn--float" type="button" data-map-act="fit" aria-label="${t('map.fit')}" title="${t('map.fit')}">${raw(icon('fit', { size: 22 }))}</button>
-    <button class="icon-btn icon-btn--float" type="button" data-map-act="home" aria-label="${t('map.home')}" title="${t('map.home')}">${raw(icon('locate', { size: 22 }))}</button>`);
+    <button class="icon-btn icon-btn--float" type="button" data-map-act="home" aria-label="${t('map.home')}" title="${t('map.home')}">${raw(icon('locate', { size: 22 }))}</button>
+    <button class="btn map-add" type="button" data-map-act="add" aria-haspopup="dialog">${raw(icon('bookmark', { size: 18 }))}<span>${t('places.add')}</span></button>`);
   on(tools, 'click', '[data-map-act]', (_event, target) => {
     if (target.dataset.mapAct === 'fit') fitResults(null);
-    else locate(target);
+    else if (target.dataset.mapAct === 'add') {
+      /** @type {{lon: number, lat: number} | null} */
+      const spot = freeCentre();
+      if (spot) dropAt(spot);
+    } else locate(target);
   });
 }
 
@@ -4983,6 +5116,18 @@ function startMap() {
   /** @type {any} */
   const layered = live;
   layered.on('click', onMapTap);
+  pressWatch = watchLongPress(live.getCanvasContainer(), (point) => {
+    if (state.tab !== 'map') return;
+    /** @type {LngLat} */
+    const spot = live.unproject([point.x, point.y]);
+    dropAt({ lon: spot.lng, lat: spot.lat });
+  });
+  layered.on('mouseenter', MY_PINS, () => {
+    live.getCanvasContainer().style.cursor = 'pointer';
+  });
+  layered.on('mouseleave', MY_PINS, () => {
+    live.getCanvasContainer().style.cursor = '';
+  });
   layered.on('styleimagemissing', addMissingBadge);
   layered.on('mouseenter', PINS, () => {
     live.getCanvasContainer().style.cursor = 'pointer';
@@ -5058,6 +5203,7 @@ function startMap() {
     loaded = true;
     hideFallback();
     pulseMe();
+    feedPlaces();
   });
   live.on('idle', () => {
     if (!mapEl || pendingFiles > 0 || mapEl.dataset.state !== 'loading') return;
@@ -5301,6 +5447,23 @@ export function init() {
   /* a new position (the locate button) moves "me" and the distances; without the map only the scope line changes */
   subscribe((keys) => {
     if (keys.has('here')) onHere();
+    if (keys.has('places') && map) feedPlaces();
+  });
+  document.addEventListener('vm:place-draft', (event) => {
+    /** @type {{lon?: number, lat?: number, name?: string} | null} */
+    const detail = /** @type {CustomEvent} */ (event).detail;
+    placeDraft = detail && Number.isFinite(detail.lon) && Number.isFinite(detail.lat) ? { lon: Number(detail.lon), lat: Number(detail.lat), name: String(detail.name || '') } : null;
+    if (map) feedPlaces();
+  });
+  document.addEventListener('vm:place-fit', (event) => {
+    /** @type {{spots?: Array<{lon: number, lat: number}>} | null} */
+    const detail = /** @type {CustomEvent} */ (event).detail;
+    fitSpots(detail && Array.isArray(detail.spots) ? detail.spots : []);
+  });
+  document.addEventListener('vm:place-show', (event) => {
+    /** @type {{lon?: number, lat?: number} | null} */
+    const detail = /** @type {CustomEvent} */ (event).detail;
+    if (detail) showSpot(Number(detail.lon), Number(detail.lat));
   });
   onLayout(() => {
     if (map) requestCamera('layout');
