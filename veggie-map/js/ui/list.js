@@ -1,15 +1,16 @@
 /**
- * The result list of the map tab: a heading that states the result in words, the sort control
- * and one plain row per venue, with the dietary match as the one loud fact of every row.
+ * The result list of the map tab: one header line (the diet chip, which opens the diet editor, and how many places
+ * are shown) and one row of at most two lines per venue: name, walk and open state; cuisine, menu count and, outside
+ * Paris, the commune. Details are one tap away, on the venue page.
  */
-import { data, state, set, subscribe, results, passesFilters, cleanFilters, minutesLeft, FAR_WALK, mineKeeps, sortKeys, sortInUse, openState, RESERVES, isPending, nowParis, hereIsReal } from '../store.js';
-import { registerScreen, openOverlay, showVenue, setSheet, onLayout, isDesktop } from '../shell.js';
-import { html, raw, mount, on, qs, qsa, reducedMotion } from '../dom.js';
+import { data, state, set, subscribe, results, passesFilters, cleanFilters, minutesLeft, FAR_WALK, mineKeeps, openState, isPending, nowParis, hereIsReal } from '../store.js';
+import { registerScreen, openOverlay, showVenue, setSheet, isDesktop } from '../shell.js';
+import { html, raw, mount, on, qs, reducedMotion } from '../dom.js';
 import { icon } from '../icons.js';
 import { avatar } from '../avatars.js';
-import { eatCount, eatWords, menuCountSize } from '../store.js';
-import { KIND, CAT, profileLine, scopeWords, dietLineLabel, inParis, placeLabel, cuisineWords, clockWords, wayWords } from '../labels.js';
-import { t, tn, currentLang, listSep, quote } from '../i18n.js';
+import { eatCount, eatWords } from '../store.js';
+import { KIND, CAT, profileLine, inParis, placeLabel, cuisineWords, clockWords } from '../labels.js';
+import { t, tn, currentLang, listSep, quote, formatDistance, formatMinutes } from '../i18n.js';
 
 /**
  * @typedef {import('../store.js').Venue} Venue
@@ -18,7 +19,6 @@ import { t, tn, currentLang, listSep, quote } from '../i18n.js';
  * @typedef {{rows: VenueRow[], listed: VenueRow[], noMatch: number}} Results
  * @typedef {{act: string, label: string}} WayOut
  * @typedef {{face: string, text: string, main: WayOut | null, tries?: string[]}} EmptyCase
- * @typedef {{label: string, icon: string}} RowTag
  */
 
 /** @type {number} */
@@ -27,34 +27,15 @@ const PAGE = 30;
 /** @type {number} */
 const FACE_SIZE = 76;
 
-/** Quiet tags per row besides the 你能吃 pill (SPEC: at most two tags per row in all). @type {number} */
-const MAX_TAGS = 1;
-
-/** @type {number} */
-const MAX_TRIES = 3;
-
 /**
- * The words of every sort the list offers (sortKeys()). There is no rating sort: the app has no ratings.
- * @type {Record<string, string>}
+ * What the empty list suggests to search for: a Chinese dish family, a dish and a kind of place. They are search
+ * words people type whatever the language of the interface (js/search-words.js understands them).
+ * @type {string[]}
  */
-const SORT_LABELS = { distance: t('sort.distance'), fit: t('sort.fit'), name: t('sort.name') };
-
-/**
- * The line under the list heading that the real venues bring, once per visit until it is put away.
- * @type {string}
- */
-const REAL_HINT = t('list.realHint');
-/**
- * The same line once some real venues have a menu count (data/menu-counts.json).
- * @type {string}
- */
-const REAL_HINT_COUNTS = t('list.realHintCounts');
+const TRIES = [t('list.try.mala'), 'falafel', t('list.try.vegan')];
 
 /** @type {Filters} */
 const NO_FILTERS = cleanFilters(null);
-
-/** @type {boolean} */
-let hintShut = false;
 
 /** @type {HTMLElement | null} */
 let root = null;
@@ -113,29 +94,6 @@ function countWith(query, filters) {
 }
 
 /**
- * Pick the cuisines to suggest when a search finds nothing: the most common ones that would list venues right now.
- * @returns {string[]} Up to three cuisine names from the data.
- */
-function cuisineTries() {
-  /** @type {Map<string, number>} */
-  const counts = new Map();
-  for (const venue of data.venues) {
-    /** @type {string} */
-    const cuisine = cuisineWords(venue, 1)[0] || '';
-    if (cuisine) counts.set(cuisine, (counts.get(cuisine) || 0) + 1);
-  }
-  /** @type {Filters} */
-  const filters = cleanFilters(state.filters);
-  /** @type {string[]} */
-  const tries = [];
-  for (const [cuisine] of [...counts.entries()].sort((a, b) => b[1] - a[1])) {
-    if (countWith(cuisine, filters) > 0) tries.push(cuisine);
-    if (tries.length >= MAX_TRIES) break;
-  }
-  return tries;
-}
-
-/**
  * Play the one-shot pop of an element whose number just changed.
  * @param {HTMLElement} node The element to pop.
  * @returns {void}
@@ -159,132 +117,103 @@ function announceHover(id) {
 }
 
 /**
- * Build the markup of the list header, which stays in place while the rows below it change.
- * @returns {string} Heading, view switch, profile line (the diet words open the diet card for the waiter) with the
- *   看全部 / 只看我能吃 switch, and sort control.
+ * Build the markup of the list header, which stays in place while the rows below it change: the diet chip, which
+ * opens the diet editor, and the count of the places shown. Everything else (filters, sort, 只看适合我的) is in the
+ * 筛选 sheet.
+ * @returns {string} The header and the empty body.
  */
 function headMarkup() {
   return html`
     <header class="list-head">
-      <h1 class="list-head__title title-xl" tabindex="-1" data-part="title"><span data-part="lead"></span> <span class="list-head__count"><span class="list-head__num" data-part="num"></span> <span data-part="unit"></span></span><span class="list-head__split" data-part="split" hidden></span></h1>
-      <div class="seg list-head__switch" role="group" aria-label="${t('list.switch')}" data-part="switch">
-        <button type="button" aria-pressed="false" data-sheet="peek">${t('tab.map')}</button>
-        <button type="button" aria-pressed="false" data-sheet="full">${t('list.list')}</button>
-      </div>
-      <p class="list-head__profile"><button class="list-link list-head__diet" type="button" data-act="card" data-part="diet">${raw(icon('dietcard', { size: 14 }))}<span class="list-head__diet-text" data-part="profile"></span></button><span class="list-head__acts"><span class="list-head__sep" aria-hidden="true">· </span><button class="list-link" type="button" data-act="profile">${t('list.editDiet')}</button> · <button class="list-link" type="button" data-act="scope" data-part="scope">${t('scope.all')}</button></span></p>
-      <label class="list-sort">
-        <span class="sr-only">${t('list.sort')}</span>
-        <select class="list-sort__select" data-part="sort">${sortKeys().map((key) => html`<option value="${key}">${SORT_LABELS[key]}</option>`)}</select>
-        ${raw(icon('down', { size: 14 }))}
-      </label>
-      ${!hintShut ? html`<p class="list-hint" data-part="hint"><button class="list-link list-hint__card" type="button" data-act="card">${raw(icon('dietcard', { size: 16 }))}<span>${menuCountSize() ? REAL_HINT_COUNTS : REAL_HINT}</span></button><button class="icon-btn list-hint__close" type="button" aria-label="${t('list.hintClose')}" data-act="hint-close">${raw(icon('close', { size: 16 }))}</button></p>` : ''}
+      <button class="list-diet" type="button" data-act="profile" data-part="diet"><span class="list-diet__text" data-part="diet-text"></span>${raw(icon('next', { size: 14 }))}</button>
+      <h1 class="list-head__count" tabindex="-1" data-part="title"></h1>
     </header>
     <div class="list-body" data-part="body"></div>`;
 }
 
 /**
- * Build the first grey line of a row: kind, cuisine, price level, the commune of a real venue outside Paris and walking time.
- * @param {VenueRow} row The row to describe.
- * @returns {string} Markup of the facts, separated by middle dots.
+ * Say how far a venue is, for a row: the walking time from the user's position; from the centre of Paris (no shared
+ * position) the distance only, since the header already says where distances start.
+ * @param {VenueRow} row The row.
+ * @returns {string} For example "12 分钟" or "1.2 公里"; '' when not known.
  */
-function factsMarkup(row) {
-  /** @type {Venue} */
-  const venue = row.venue;
-  /** @type {number} */
-  const price = Math.max(0, Math.min(3, Math.round(Number(venue.price) || 0)));
-  /** @type {string[]} */
-  const parts = [];
-  if (KIND[venue.kind]) parts.push(html`${venue.kind === 'options' ? (venue.level === 'limited' ? t('kind.limitedShort') : t('kind.options')) : KIND[venue.kind].label}`);
-  if (cuisineWords(venue, 2).length) parts.push(html`${cuisineWords(venue, 2).join(listSep())}`);
-  if (price) parts.push(html`<span aria-hidden="true">${'€'.repeat(price)}</span><span class="sr-only">${t('list.price', { price })}</span>`);
-  /* outside Paris the row names the commune, so a place in the inner ring is never taken for one in the city */
-  if (!inParis(venue)) parts.push(html`${placeLabel(venue)}`);
-  /** @type {string} */
-  const way = wayWords(row.distance, hereIsReal(), FAR_WALK);
-  if (way) parts.push(html`${way}`);
-  /* after a full-width bracket ("Montreuil（93）") the dot needs no space before it: the bracket already leaves one */
-  return html`${parts.map((part, index) => html`${index ? (/\uff09$/.test(parts[index - 1]) ? '· ' : ' · ') : ''}${part}`)}`;
+function wayMarkup(row) {
+  if (!Number.isFinite(row.distance.meters)) return '';
+  if (!hereIsReal() || row.distance.minutes > FAR_WALK) return formatDistance(row.distance.meters);
+  return t('list.walk', { minutes: formatMinutes(row.distance.minutes) });
 }
 
 /**
- * Build the second grey line of a row: the open state by the venue's listed hours at the Paris time now. There is no
- * rating: the app shows none.
+ * Build the open state of a row by the venue's listed hours at the Paris time now.
  * @param {VenueRow} row The row to describe.
- * @returns {string} Markup of the line, for example "营业至 22:30", "明天 12:00 开门", "元旦 · 营业至 23:00" (hours set
- *   by a holiday or date rule) or "营业时间不详".
+ * @returns {string} Markup, for example "营业至 22:30", "明天 12:00 开门", "元旦 · 营业至 23:00"; nothing when the hours
+ *   are not known.
  */
 function openMarkup(row) {
   /** @type {number} */
   const left = minutesLeft(row.venue);
   if (left) return html`<span class="list-row__closed">${tn('list.closesIn', left)}</span>`;
-  /* no hours at all in the data: say nothing, rather than "营业时间没有记录" on every such row */
-  if (row.open.unknown && !(row.venue.osm && row.venue.osm.hoursRaw)) return '';
-  if (row.open.unknown) return html`<span class="list-row__unknown">${row.open.label}</span>`;
-  return html`<span class="${row.open.open ? '' : 'list-row__closed'}">${row.open.note ? `${row.open.note} · ` : ''}${row.open.label}</span>`;
+  if (row.open.unknown) return '';
+  return html`<span class="${row.open.open ? 'list-row__open-now' : 'list-row__closed'}">${row.open.note ? `${row.open.note} · ` : ''}${row.open.label}</span>`;
 }
 
 /**
- * Choose the quiet tags of a row from the venue's own listing: takeaway, step-free access and reservations, in that
- * order, at most MAX_TAGS + 1.
+ * Give the cuisine words of a row in the language of the interface only (a tag word the tables do not know is left
+ * out, so no English word shows in Chinese).
  * @param {Venue} venue The venue.
- * @returns {RowTag[]} The tags to show.
+ * @returns {string[]} Up to two words.
  */
-function rowTags(venue) {
-  /** @type {RowTag[]} */
-  const tags = [];
-  /** @type {Record<string, string>} */
-  const facts = /** @type {Record<string, string>} */ (/** @type {unknown} */ (venue.osm || {}));
-  if (facts.takeaway === 'yes' || facts.takeaway === 'only') tags.push({ label: facts.takeaway === 'only' ? t('osm.takeaway.only') : t('filter.takeaway'), icon: 'takeaway' });
-  if (facts.wheelchair === 'yes') tags.push({ label: t('filter.accessible'), icon: 'accessible' });
-  if (RESERVES.includes(facts.reservation)) tags.push({ label: t('filter.reserves'), icon: 'calendar' });
-  return tags.slice(0, MAX_TAGS + 1);
+function rowCuisine(venue) {
+  /** @type {string[]} */
+  const words = cuisineWords(venue, 3).filter((word) => currentLang() !== 'zh' || /[\u3400-\u9fff]/.test(word));
+  if (words.length) return words.slice(0, 2);
+  return CAT[venue.cat] ? [CAT[venue.cat].label] : [];
 }
 
 /**
- * Build the pill of a real venue's menu count, "能吃 12 道（按菜单标注）", when data/menu-counts.json has the venue;
- * nothing otherwise (the row stays as it was: no number is made up).
- * @param {VenueRow} row A real venue's row.
- * @returns {string} The pill's markup, or an empty string.
+ * Build the second line of a row: the cuisine, the menu count in small type when data/menu-counts.json has one, the
+ * commune for a place outside Paris, and the reason when the place does not suit the diet (only shown with 看全部).
+ * @param {VenueRow} row The row.
+ * @returns {string} Markup of the line, separated by middle dots.
  */
-function menuCountMarkup(row) {
+function factsMarkup(row) {
+  /** @type {Venue} */
+  const venue = row.venue;
+  /** @type {string[]} */
+  const parts = [];
+  if (rowCuisine(venue).length) parts.push(html`${rowCuisine(venue).join(listSep())}`);
   /** @type {import('../store.js').EatCount | null} */
-  const count = eatCount(row.venue);
-  if (!count) return '';
-  return html`<span class="tag tag--l${count.n > 0 ? ' tag--accent' : ''} list-row__fit list-row__count">${eatWords(count, row.venue)}</span>`;
+  const count = eatCount(venue);
+  if (count) parts.push(html`<small class="list-row__count">${eatWords(count, venue)}</small>`);
+  /* outside Paris the row names the commune, so a place in the inner ring is never taken for one in the city */
+  if (!inParis(venue)) parts.push(html`${placeLabel(venue)}`);
+  if (row.fit.level === 'no') parts.push(html`<span class="list-row__fit--no">${row.fit.short}</span>`);
+  /* after a full-width bracket ("Montreuil（93）") the dot needs no space before it: the bracket already leaves one */
+  return html`${parts.map((part, index) => html`${index ? (/\uff09$/.test(parts[index - 1]) ? '· ' : ' · ') : ''}${part}`)}`;
 }
 
 /**
- * Build the match line of a row: the menu count when one is known, the diet fit pill, then the tags.
- * @param {VenueRow} row The row to describe.
- * @returns {string} Markup of the line.
- */
-function matchMarkup(row) {
-  /** @type {string} */
-  const menu = menuCountMarkup(row);
-  /** @type {string} */
-  const tags = html`${rowTags(row.venue).map((tag) => html`<span class="tag list-row__tag">${tag.icon ? raw(icon(tag.icon, { size: 13 })) : ''}${tag.label}</span>`)}`;
-  /* the pill is left out when it would only repeat the kind word of the line above (纯素, 素食, 有素食选项, 素食选项有限) */
-  /** @type {boolean} */
-  const repeats = row.venue.kind === 'options' ? row.fit.short === t('kind.options') || row.fit.short === t('kind.limitedShort') : Boolean(KIND[row.venue.kind]) && row.fit.short === KIND[row.venue.kind].label;
-  if (repeats) return html`${raw(menu)}${raw(tags)}`;
-  return html`${raw(menu)}<span class="tag tag--l${row.fit.level === 'fits' ? ' tag--accent' : ''}${row.fit.level === 'no' ? ' list-row__fit--no' : ''} list-row__fit">${row.fit.short}</span>${raw(tags)}`;
-}
-
-/**
- * Build the markup of one venue row. The name is a button whose hit area covers the whole row.
+ * Build the markup of one venue row: the kind ring and the name, then the walk and the open state on the same line;
+ * the facts on the second. The name is a button whose hit area covers the whole row.
  * @param {VenueRow} row The row to draw.
  * @returns {string} A list item.
  */
 function rowMarkup(row) {
   /** @type {Venue} */
   const venue = row.venue;
+  /** @type {string[]} */
+  const meta = [wayMarkup(row), openMarkup(row)].filter(Boolean);
+  /** @type {string} */
+  const facts = factsMarkup(row);
   return html`
     <li class="list-row" data-id="${venue.id}">
       <div class="list-row__main">
-        <h2 class="list-row__name">${KIND[venue.kind] ? html`<span class="kind-mark kind-mark--${KIND[venue.kind].mark} list-row__mark" aria-hidden="true"></span>` : ''}<button class="list-row__open" type="button" data-venue="${venue.id}">${venue.name}</button></h2>
-        <p class="list-row__facts">${factsMarkup(row)}</p>
-        <p class="list-row__facts">${openMarkup(row)}</p>
-        <p class="list-row__match">${matchMarkup(row)}</p>
+        <div class="list-row__top">
+          ${KIND[venue.kind] ? html`<span class="kind-mark kind-mark--${KIND[venue.kind].mark} list-row__mark" aria-hidden="true"></span><span class="sr-only">${KIND[venue.kind].long}${t('fmt.sep')}</span>` : ''}
+          <h2 class="list-row__name"><button class="list-row__open" type="button" data-venue="${venue.id}">${venue.name}</button></h2>
+          ${meta.length ? html`<span class="list-row__meta">${meta.map((part) => html`<span class="list-row__dot" aria-hidden="true"> · </span>${raw(part)}`)}</span>` : ''}
+        </div>
+        ${String(facts) ? html`<p class="list-row__facts">${raw(facts)}</p>` : ''}
       </div>
     </li>`;
 }
@@ -356,7 +285,7 @@ function emptyCase() {
     if (byFilters >= bySearch) return { face: 'corn', text, main: { act: 'clear-filters', label: tn('list.empty.clearFiltersSee', byFilters) } };
     return { face: 'corn', text, main: { act: 'clear-search', label: tn('list.empty.clearSearchSee', bySearch) } };
   }
-  if (query) return { face: 'mushroom', text: t('list.empty.query', { query: quote(query) }), main: { act: 'clear-search', label: t('filters.clearSearch') }, tries: cuisineTries() };
+  if (query) return { face: 'mushroom', text: t('list.empty.query', { query: quote(query) }), main: { act: 'clear-search', label: t('filters.clearSearch') }, tries: TRIES };
   if (names.length) {
     return {
       face: 'pea',
@@ -420,64 +349,27 @@ function footMarkup() {
 }
 
 /**
- * Mark the view switch for the current sheet position and hide it on desktop, where map and list sit side by side.
- * "列表" is marked while the sheet is fully open, "地图" at the other two heights, where the map is in view (pressing
- * it at half height still lowers the sheet to show more map).
- * @returns {void}
- */
-function syncSwitch() {
-  /** @type {HTMLElement | null} */
-  const box = root ? qs('[data-part="switch"]', root) : null;
-  if (!box) return;
-  box.hidden = isDesktop();
-  /** @type {string} */
-  const shown = state.sheet === 'full' ? 'full' : 'peek';
-  for (const button of qsa('button', box)) button.setAttribute('aria-pressed', String(button.dataset.sheet === shown));
-}
-
-/**
- * Write the result into the heading ("我能吃的 86 家" with 只看我能吃 on, "附近 120 家" with 看全部 on), name the switch
- * of the profile line after what it does next, and pop the number when it changed.
+ * Write the count of the header: "营业中 312 家" with 营业中 on, "找到 12 家" for a search, "附近 1540 家" from the
+ * user's position, and from the centre of Paris the count with where distances start ("2057 家 · 距离从巴黎市中心算",
+ * the one place that says it). The number pops when it changed.
  * @returns {void}
  */
 function drawTitle() {
   /** @type {HTMLElement | null} */
   const title = root ? qs('[data-part="title"]', root) : null;
-  /** @type {HTMLElement | null} */
-  const lead = title ? qs('[data-part="lead"]', title) : null;
-  /** @type {HTMLElement | null} */
-  const num = title ? qs('[data-part="num"]', title) : null;
-  if (!title || !lead || !num) return;
+  if (!title) return;
+  /** @type {number} */
+  const n = current.listed.length;
+  /** @type {Filters} */
+  const filters = cleanFilters(state.filters);
   /** @type {string} */
-  const next = String(current.listed.length);
+  const key = state.query.trim() ? 'list.count.found' : filters.openNow ? 'list.count.open' : hereIsReal() ? 'list.count.near' : 'list.count.centre';
+  /** @type {string} */
+  const text = tn(key, n);
   /** @type {boolean} */
-  const changed = num.textContent !== '' && num.textContent !== next;
-  /** @type {{lead: string, toggle: string}} */
-  const words = scopeWords(Boolean(state.mine));
-  lead.textContent = words.lead;
-  num.textContent = next;
-  /** @type {HTMLElement | null} */
-  const unit = qs('[data-part="unit"]', title);
-  if (unit) unit.textContent = t('list.unit', { count: current.listed.length });
-  /** @type {HTMLElement | null} */
-  const scope = root ? qs('[data-part="scope"]', root) : null;
-  if (scope) scope.textContent = words.toggle;
-  title.classList.toggle('is-mine', Boolean(state.mine));
-  /** @type {HTMLElement | null} */
-  const split = qs('[data-part="split"]', title);
-  if (split) {
-    /* most of the list is places with options, where the dishes are to be asked: say how many
-       are settled by their tags, so "可能适合" does not read as a promise */
-    /** @type {number} */
-    const sure = current.listed.filter((row) => row.fit.level === 'fits').length;
-    /** @type {number} */
-    const pending = current.listed.filter((row) => isPending(row.venue)).length;
-    /** @type {boolean} */
-    const show = current.listed.length > 0;
-    split.hidden = !show;
-    mount(split, show ? html`<span class="list-head__part">${tn('list.split.sure', sure)}</span> · <span class="list-head__part">${tn('list.split.ask', current.listed.length - sure - pending)}</span>${pending ? html` · <span class="list-head__part">${tn('list.split.pending', pending)}</span>` : ''}` : '');
-  }
-  if (changed) pop(num);
+  const changed = title.textContent !== '' && title.textContent !== text;
+  title.textContent = text;
+  if (changed) pop(title);
 }
 
 /**
@@ -492,22 +384,16 @@ function render(keepPage = false) {
   dirty = false;
   announceHover(null);
   /** @type {HTMLElement | null} */
-  const profile = qs('[data-part="profile"]', root);
+  const dietText = qs('[data-part="diet-text"]', root);
   /** @type {HTMLElement | null} */
   const diet = qs('[data-part="diet"]', root);
-  /** @type {HTMLSelectElement | null} */
-  const sort = /** @type {HTMLSelectElement | null} */ (qs('[data-part="sort"]', root));
   /** @type {HTMLElement | null} */
   const body = qs('[data-part="body"]', root);
   drawTitle();
   /** @type {string} */
-  const line = profileLine(state.profile);
-  if (profile) profile.textContent = line;
-  if (diet) {
-    diet.title = line;
-    diet.setAttribute('aria-label', dietLineLabel(line));
-  }
-  if (sort) sort.value = sortInUse();
+  const line = t('list.diet', { line: profileLine(state.profile) });
+  if (dietText) dietText.textContent = line;
+  if (diet) diet.setAttribute('aria-label', t('list.dietLabel', { line }));
   if (body) mount(body, bodyMarkup());
 }
 
@@ -571,25 +457,8 @@ function runAction(act, button) {
     openOverlay('profile');
     return;
   }
-  if (act === 'card') {
-    button.focus({ preventScroll: true }); /* a browser that does not focus a clicked button still gets the focus back here */
-    openOverlay('card');
-    return;
-  }
   if (act === 'more') {
     showMore();
-    return;
-  }
-  if (act === 'hint-close') {
-    hintShut = true;
-    /** @type {HTMLElement | null} */
-    const hint = root ? qs('[data-part="hint"]', root) : null;
-    if (hint) hint.remove();
-    focusTitle();
-    return;
-  }
-  if (act === 'scope') {
-    set({ mine: !state.mine });
     return;
   }
   if (act === 'show-all') set({ mine: false });
@@ -704,8 +573,6 @@ function wire(node) {
     if (openerId) showVenue(openerId);
   });
   on(node, 'click', '[data-act]', (_event, button) => runAction(button.dataset.act || '', button));
-  on(node, 'click', '[data-sheet]', (_event, button) => setSheet(/** @type {'peek' | 'full'} */ (button.dataset.sheet)));
-  on(node, 'change', '[data-part="sort"]', (_event, select) => set({ sort: /** @type {'distance' | 'fit' | 'name'} */ (/** @type {HTMLSelectElement} */ (select).value) }));
   node.addEventListener('pointerover', (event) => {
     if (event.pointerType !== 'touch') announceHover(rowIdOf(event.target));
   });
@@ -758,7 +625,6 @@ function show() {
     render();
     queueMicrotask(resetScroll);
   }
-  syncSwitch();
   if (!returning) return;
   /** @type {Element | null} */
   const focused = document.activeElement;
@@ -782,12 +648,11 @@ function hide() {
 }
 
 /**
- * React to state changes: redraw when the results change, keep the view switch in step with the sheet.
+ * React to state changes: redraw when the results change.
  * @param {Set<string>} keys Names of the changed state keys.
  * @returns {void}
  */
 function onState(keys) {
-  if (keys.has('sheet')) syncSwitch();
   if (!['query', 'filters', 'mine', 'sort', 'profile', 'walkNet', 'here'].some((key) => keys.has(key))) return;
   if (!active) {
     dirty = true;
@@ -830,7 +695,6 @@ function onMinute() {
 export function init() {
   subscribe(onState);
   document.addEventListener('vm:minute', onMinute);
-  onLayout(syncSwitch);
   registerScreen('list', { mount: mountList, show, hide });
   started = true;
 }

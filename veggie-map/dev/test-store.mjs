@@ -147,7 +147,7 @@ check('with 只看我能吃 on no listed venue is marked unfit', all.listed.ever
 check('a row carries the diet fit and no dish match or rating', Object.keys(all.rows[0]).sort(), ['distance', 'fit', 'open', 'venue']);
 store.set({ mine: false });
 check('with 看全部 everything is listed', [store.results().noMatch, store.results().listed.length], [0, all.rows.length]);
-check('the heading names Greater Paris', [labels.scopeWords(true), labels.scopeWords(false)], [{ lead: '可能适合你的', toggle: '看全部' }, { lead: '大巴黎', toggle: '只看可能适合' }]);
+check('the list header has no big 可能适合你的 headline any more', 'scopeWords' in labels, false);
 check('the sorts are distance, fit and name: there is no rating sort', store.sortKeys(), ['distance', 'fit', 'name']);
 store.set({ mine: true, profile: { base: 'vegan', avoid: ['gluten', 'soy', 'nuts'] } });
 /** @type {number} */
@@ -381,7 +381,6 @@ check('the French note does not repeat honey for a vegan', labels.profileFrench(
 
 // ---- where the diet card opens (js/labels.js, js/shell.js, the four looks) ----
 check('给店员看 has no dish-count limit any more', 'CARD_NUDGE_MAX' in labels, false);
-check('the list heading diet line says it opens the card', labels.dietLineLabel('蛋奶素 · 不吃五辛'), '蛋奶素 · 不吃五辛，打开忌口卡给店员看');
 /** @type {string} */
 const shellSource = readFileSync(path.join(ROOT, 'js/shell.js'), 'utf8');
 /** @type {string[]} */
@@ -404,7 +403,7 @@ const navSource = readFileSync(path.join(ROOT, 'js/ui/venue-nav.js'), 'utf8');
 check('without a shared position 怎么去 gives no route: it asks for the position, on walk and transit', [navSource.includes("t('vnav.needPosition')"), navSource.includes("t('vnav.needPositionTransit')"), (navSource.match(/data-nav="locate"/g) || []).length >= 2, (navSource.match(/navigator\.geolocation/g) || []).length > 0], [true, true, true, true]);
 check('the position is read only where the user asks for it: no other module touches the geolocation API', ['js/map.js', 'js/store.js', 'js/ui/list.js', 'js/ui/venue.js', 'js/ui/me.js'].filter((file) => readFileSync(path.join(ROOT, file), 'utf8').includes('navigator.geolocation')), []);
 check('an old link to the feed or meet tab opens the start view', /GONE_ROUTES = \['feed', 'meet'\]/.test(shellSource), true);
-check('the list heading diet line is a button that opens the card', readFileSync(path.join(ROOT, 'js/ui/list.js'), 'utf8').includes('<button class="list-link list-head__diet" type="button" data-act="card"'), true);
+check('the list header diet chip is a button that opens the diet editor', readFileSync(path.join(ROOT, 'js/ui/list.js'), 'utf8').includes('<button class="list-diet" type="button" data-act="profile"'), true);
 
 // ---- real venues (OpenStreetMap): the diet-level fit, the Paris clock, the honesty rules ----
 /**

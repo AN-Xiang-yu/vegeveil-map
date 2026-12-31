@@ -305,20 +305,6 @@ export function departmentOfWord(word) {
 }
 
 /**
- * Give the words of the list's two modes: 只看可能适合 (on by default, hides only the places whose diet tags mark them
- * as unfit, so it does not claim 能吃: "可能适合你的 N 家") and 看全部 (every venue that passes search and filters,
- * the others with grey pins; the heading reads "大巴黎 N 家", because the venues cover the whole of Greater Paris).
- * The switch is named after what pressing it does next.
- * ("大巴黎可能适合你的 2189 家" would wrap on a phone; the scope line on the map already says 大巴黎真实店铺.)
- * @param {boolean} mine True while only venues that may fit are listed (state.mine).
- * @returns {{lead: string, toggle: string}} lead: the words before the count in the heading ("我能吃的" 86 家 or
- *   "附近" 120 家); toggle: the words on the switch.
- */
-export function scopeWords(mine) {
-  return mine ? { lead: t('scope.realMine'), toggle: t('scope.all') } : { lead: t('scope.realAll'), toggle: t('scope.onlyMaybe') };
-}
-
-/**
  * Write the French note that explains a dietary profile to restaurant staff.
  * @param {{base: string, avoid: string[]}} profile The profile to explain.
  * @returns {string} One or more French sentences.
@@ -368,15 +354,6 @@ export function webLink(url) {
  */
 export function coveredByBase(base, code) {
   return base === 'vegan' && code === 'honey';
-}
-
-/**
- * Write the spoken name of the list heading's diet line, which opens the diet card for the waiter.
- * @param {string} line The visible line, such as "蛋奶素 · 不吃五辛" (profileLine()).
- * @returns {string} For example "蛋奶素 · 不吃五辛，打开忌口卡给店员看".
- */
-export function dietLineLabel(line) {
-  return t('dietLine.label', { line });
 }
 
 /**

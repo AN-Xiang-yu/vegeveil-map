@@ -1,11 +1,13 @@
 /**
- * The top bar of the map tab: the search field, the quick filter chips and the full filter dialog.
+ * The top bar of the map tab: the search field, two quick chips (营业中, 纯素/素食) and the full filter dialog, which
+ * holds everything else (kinds, categories, the other switches with their explanation behind an ⓘ, 只看适合我的 and
+ * the sort).
  */
 import { data, state, set, subscribe, passesFilters, mineKeeps, results, nowParis, cleanFilters, sortKeys, sortInUse } from '../store.js';
 import { registerOverlay, openOverlay, hideVenue, setSheet, isDesktop } from '../shell.js';
 import { html, raw, mount, on, qs, qsa, reducedMotion } from '../dom.js';
 import { icon } from '../icons.js';
-import { KIND, CAT, REAL_CATS, scopeWords, clockWords } from '../labels.js';
+import { KIND, CAT, REAL_CATS, clockWords } from '../labels.js';
 import { t, tn, quote } from '../i18n.js';
 
 /**
@@ -13,8 +15,8 @@ import { t, tn, quote } from '../i18n.js';
  * @typedef {'distance' | 'fit' | 'name'} SortKey
  * @typedef {'openNow' | 'takeaway' | 'accessible' | 'reserves' | 'paris' | 'pending'} FlagKey
  * @typedef {{filters: Filters, sort: SortKey, mine: boolean}} Draft The dialog's unapplied choices; mine is 只看我能吃.
- * @typedef {{label: string, flag?: FlagKey, kind?: string, mark?: string}} QuickChip mark names the kind mark of a chip that
- *   is a switch, not a kind (the hollow mark of 待确认新店)
+ * @typedef {{label: string, flag?: FlagKey, kinds?: string[], mark?: string}} QuickChip A chip of the top bar: a switch
+ *   (flag) or a set of kinds that it selects together (纯素/素食 selects vegan and vegetarian); mark names its kind mark
  * @typedef {{pass: number, shown: number}} DraftCount
  */
 
@@ -40,19 +42,16 @@ const FLAGS = [
   { flag: 'accessible', label: t('filter.accessible'), hint: t('filter.accessible.hint') },
   { flag: 'reserves', label: t('filter.reserves'), hint: t('filter.reserves.hint') },
   { flag: 'paris', label: t('filter.paris'), hint: t('filter.paris.hint') },
-  { flag: 'pending', label: t('filter.pending'), hint: t('filter.pending.hint') },
 ];
 
 /** @type {QuickChip[]} */
 const QUICK = [
   { label: t('filter.openNow'), flag: 'openNow' },
-  { label: KIND.vegan.long, kind: 'vegan' },
-  { label: KIND.vegetarian.long, kind: 'vegetarian' },
-  { label: KIND.options.long, kind: 'options' },
-  { label: t('filter.takeaway'), flag: 'takeaway' },
-  { label: t('filter.accessible'), flag: 'accessible' },
-  { label: t('filter.pendingShort'), flag: 'pending', mark: 'pending' },
+  { label: t('filter.vegVegan'), kinds: ['vegan', 'vegetarian'], mark: KIND.vegan.mark },
 ];
+
+/** @type {string} */
+const VEG_KINDS = 'vegan vegetarian';
 
 /** @type {HTMLElement | null} */
 let bar = null;
@@ -138,9 +137,7 @@ function checkMarkup() {
  * @returns {string} A toggle button.
  */
 function chipMarkup(chip) {
-  /** @type {string} */
-  const mark = chip.mark || (chip.kind && KIND[chip.kind] ? KIND[chip.kind].mark : '');
-  return html`<button class="chip" type="button" aria-pressed="false" data-flag="${chip.flag || ''}" data-kind="${chip.kind || ''}">${checkMarkup()}${mark ? html`<span class="kind-mark kind-mark--${mark}" aria-hidden="true"></span>` : ''}${chip.label}</button>`;
+  return html`<button class="chip" type="button" aria-pressed="false" data-flag="${chip.flag || ''}" data-kinds="${(chip.kinds || []).join(' ')}">${checkMarkup()}${chip.mark ? html`<span class="kind-mark kind-mark--${chip.mark}" aria-hidden="true"></span>` : ''}${chip.label}</button>`;
 }
 
 /**
@@ -190,7 +187,7 @@ function syncBar() {
     /** @type {string} */
     const flag = chip.dataset.flag || '';
     /** @type {boolean} */
-    const pressed = flag ? Boolean(filters[/** @type {FlagKey} */ (flag)]) : filters.kinds.includes(chip.dataset.kind || '');
+    const pressed = flag ? Boolean(filters[/** @type {FlagKey} */ (flag)]) : [...filters.kinds].sort().join(' ') === chip.dataset.kinds;
     chip.setAttribute('aria-pressed', String(pressed));
   }
   /** @type {number} */
@@ -216,7 +213,7 @@ function announce() {
   if (!status) return;
   /** @type {number} */
   const count = results().listed.length;
-  status.textContent = count ? `${scopeWords(Boolean(state.mine)).lead} ${tn('filters.count', count)}` : t('filters.none');
+  status.textContent = count ? tn('filters.count', count) : t('filters.none');
 }
 
 /**
@@ -269,7 +266,7 @@ function toggleQuick(chip) {
   /** @type {string} */
   const flag = chip.dataset.flag || '';
   if (flag) filters[/** @type {FlagKey} */ (flag)] = !filters[/** @type {FlagKey} */ (flag)];
-  else filters.kinds = toggled(filters.kinds, chip.dataset.kind || '');
+  else filters.kinds = chip.getAttribute('aria-pressed') === 'true' ? [] : VEG_KINDS.split(' ');
   set({ filters });
   leaveVenue();
   if (chip.getAttribute('aria-pressed') === 'true') pop(chip);
@@ -333,13 +330,25 @@ function onState(keys) {
 function switchMarkup(entry) {
   /** @type {string} */
   const hint = entry.flag === 'openNow' ? t('filter.openNow.hintReal', { clock: clockWords(nowParis()) }) : entry.hint;
+  return rowMarkup(entry.flag, entry.label, hint, html`data-flag="${entry.flag}"`);
+}
+
+/**
+ * Build one switch row: the label, an ⓘ button that shows the explanation under it, and the switch.
+ * @param {string} row The row's name (a flag, or "mine").
+ * @param {string} label The label.
+ * @param {string} hint The explanation, shown after a tap on ⓘ.
+ * @param {string} attr The attribute that marks the switch (data-flag or data-mine), as markup.
+ * @returns {string} The row.
+ */
+function rowMarkup(row, label, hint, attr) {
   return html`
-    <div class="filters-switch" data-row="${entry.flag}">
+    <div class="filters-switch" data-row="${row}">
       <div class="grow">
-        <p class="filters-switch__label" id="filters-l-${entry.flag}">${entry.label}</p>
-        <p class="small muted" id="filters-h-${entry.flag}">${hint}</p>
+        <p class="filters-switch__label"><span id="filters-l-${row}">${label}</span>${hint ? html`<button class="filters-info" type="button" aria-expanded="false" aria-controls="filters-h-${row}" aria-label="${t('filters.why', { label })}" data-info>${raw(icon('info', { size: 16 }))}</button>` : ''}</p>
+        ${hint ? html`<p class="small muted filters-switch__hint" id="filters-h-${row}" hidden>${hint}</p>` : ''}
       </div>
-      <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="filters-l-${entry.flag}" aria-describedby="filters-h-${entry.flag}" data-flag="${entry.flag}"></button>
+      <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="filters-l-${row}" ${raw(attr)}></button>
     </div>`;
 }
 
@@ -365,14 +374,8 @@ function sheetMarkup() {
       </section>
       <section class="filters-group" aria-labelledby="filters-t-more">
         <h3 class="filters-group__title" id="filters-t-more">${t('filters.more')}</h3>
-        ${FLAGS.map(switchMarkup)}
-        <div class="filters-switch" data-row="mine">
-          <div class="grow">
-            <p class="filters-switch__label" id="filters-l-mine">${t('scope.onlyMaybe')}</p>
-            <p class="small muted" id="filters-h-mine">${t('filters.mineHintReal')}</p>
-          </div>
-          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="filters-l-mine" aria-describedby="filters-h-mine" data-mine></button>
-        </div>
+        ${raw(FLAGS.map(switchMarkup).join(''))}
+        ${raw(rowMarkup('mine', t('scope.onlyMaybe'), t('filters.mineHintReal'), 'data-mine'))}
       </section>
       <section class="filters-group" aria-labelledby="filters-t-sort">
         <h3 class="filters-group__title" id="filters-t-sort">${t('list.sort')}</h3>
@@ -516,7 +519,16 @@ function filtersOverlay(card, _params, close) {
     draft.filters.cats = toggled(draft.filters.cats, button.dataset.cat || '');
     refreshSheet(card, draft);
   });
-  on(card, 'click', '.filters-switch', (_event, row) => {
+  on(card, 'click', '[data-info]', (event, button) => {
+    event.stopPropagation();
+    /** @type {HTMLElement | null} */
+    const hint = qs(`#${button.getAttribute('aria-controls')}`, card);
+    if (!hint) return;
+    hint.hidden = !hint.hidden;
+    button.setAttribute('aria-expanded', String(!hint.hidden));
+  });
+  on(card, 'click', '.filters-switch', (event, row) => {
+    if (/** @type {HTMLElement} */ (event.target).closest('[data-info]')) return;
     if (row.dataset.row === 'mine') {
       draft.mine = !draft.mine;
       refreshSheet(card, draft);
@@ -552,6 +564,8 @@ export function init() {
   registerOverlay('filters', filtersOverlay);
   /** @type {Filters} */
   const clean = cleanFilters(state.filters);
+  /* the Overture places to confirm are no longer offered: a saved choice to show them is dropped */
+  clean.pending = false;
   if (JSON.stringify(clean) !== JSON.stringify(state.filters)) set({ filters: clean });
   bar = qs('#topbar');
   if (!bar) return;

@@ -20,7 +20,8 @@
  * Without the user's position the section never pretends: the walk tab gives the distance from the centre of Paris,
  * says it is not the user's position and offers 用我的位置; the transit tab plans nothing until the position is known.
  * This module holds the only calls of the browser's position in the app (askPosition for the map's locate button and
- * this section, watchPosition for the voice guide), each made only after a tap.
+ * this section, watchPosition for the voice guide), each made after a tap, and positionIfGranted, which reads the
+ * position at the start only when the user already allowed this site to use it.
  */
 import { data, state, subscribe, distanceOf, wayWord, FAR_WALK, homeLabel, hereIsReal, setHere } from '../store.js';
 import { t, tn, formatMinutes } from '../i18n.js';
@@ -84,6 +85,26 @@ export function askPosition() {
       resolve(null);
     }
   });
+}
+
+/**
+ * Read the device's position at the start only when the user has already allowed this site to use it (the browser's
+ * permission says "granted"); otherwise nothing is asked, and distances start from the centre of Paris until the
+ * user taps the locate button. The position stays in memory on this page; nothing is saved or sent.
+ * @returns {Promise<{lon: number, lat: number} | null>} The position, or null when the permission is not granted, the
+ *   browser cannot say, or the position cannot be read.
+ */
+export async function positionIfGranted() {
+  /** @type {Permissions | undefined} */
+  const permissions = typeof navigator !== 'undefined' ? navigator.permissions : undefined;
+  if (!permissions || typeof permissions.query !== 'function') return null;
+  try {
+    /** @type {PermissionStatus} */
+    const status = await permissions.query({ name: 'geolocation' });
+    return status.state === 'granted' ? askPosition() : null;
+  } catch (error) {
+    return null;
+  }
 }
 
 /** What the section holds now; null when no real venue page is drawn. @type {NavState | null} */

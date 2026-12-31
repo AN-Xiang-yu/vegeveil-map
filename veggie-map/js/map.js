@@ -36,11 +36,11 @@ import { icon } from './icons.js';
 import { avatar, avatarFoot } from './avatars.js';
 import { KIND, realKindLabel } from './labels.js';
 import { isPending } from './store.js';
-import { eatCount, eatWords, pinNumber } from './store.js';
+import { eatCount, eatWords } from './store.js';
 import { addPendingLayers, feedPending, repaintPending, PENDING_HIT } from './map-pending.js';
 import { t, formatMinutes } from './i18n.js';
 import { homeLabel } from './store.js';
-import { askPosition } from './ui/venue-nav.js';
+import { askPosition, positionIfGranted } from './ui/venue-nav.js';
 import { createHop, riseFor } from './map-hop.js';
 import { frameShift, hopInset, tapsQuietUntil } from './frame.js';
 
@@ -201,7 +201,7 @@ const PIN_CAP = 60;
  * light): [from this zoom on, at most this many], highest zoom first; PIN_CAP from the first entry on.
  * @type {Array<[number, number]>}
  */
-const PIN_CAPS = [[14.5, PIN_CAP], [13.5, 36], [12.5, 18], [11, 8], [0, 0]];
+const PIN_CAPS = [[14.5, PIN_CAP], [13.5, 36], [12.5, 24], [11, 12], [0, 0]];
 /**
  * Below this zoom the map shows the whole area or most of it (Greater Paris is about 30 km across): no DOM pins but
  * the selected and marked ones (PIN_CAPS), only the GPU dots, and the user's figure is drawn smaller without its ring
@@ -225,7 +225,7 @@ const OPTIONS_PIN_ZOOM = 14.5;
  * dense Paris, where vegan and vegetarian places fill the cap, keeps them as dots until OPTIONS_PIN_ZOOM.
  * @type {number}
  */
-const OPTIONS_SPARSE_ZOOM = 11.5;
+const OPTIONS_SPARSE_ZOOM = 11;
 /**
  * The colours of the GPU dots, read from the same tokens as the pins: [key, token, fallback token].
  * @type {Array<[DotKey, string, string]>}
@@ -442,6 +442,15 @@ const NEARBY_DELAY = 450;
 const NEARBY_CALM = 1500;
 /** How many of the nearest results the map shows with the user's spot when none is in view. @type {number} */
 const NEARBY_COUNT = 3;
+
+/** How many of the nearest listed places the locate button frames with the user. @type {number} */
+const LOCATE_COUNT = 5;
+
+/** The locate frame takes the nearest places up to this many kilometres away (the nearest one always). @type {number} */
+const AROUND_KM = 2;
+
+/** A search that lists at most this many places marks them all, so each one gets a pin. @type {number} */
+const MARK_ALL_MAX = 400;
 /** State keys that change which venues are results. @type {string[]} */
 const RESULT_KEYS = ['query', 'filters', 'mine', 'profile'];
 /** @type {number} */
@@ -598,6 +607,9 @@ let hoverId = null;
 const marked = new Set();
 /** When the last fit started (performance.now()), so the check for results in view does not undo it. @type {number} */
 let fittedAt = -Infinity;
+
+/** True while the locate button sets the position, so onHere leaves the camera to frameAround. @type {boolean} */
+let framingHere = false;
 /** Timer of the pending check for results in view, or 0. @type {number} */
 let nearbyTimer = 0;
 /**
@@ -3203,7 +3215,29 @@ function fitResults(ids) {
   /** @type {Venue[]} */
   const shown = named.filter((venue) => Boolean(pins.get(venue.id) && /** @type {Pin} */ (pins.get(venue.id)).on));
   /** @type {Venue[]} */
-  const venues = shown.length ? shown : named.length ? named : results().listed.map((row) => row.venue).filter(hasPlace);
+  const listed = results().listed.map((row) => row.venue).filter(hasPlace);
+  /* a search for a commune or a postcode of the inner ring moves the map there and frames what is around */
+  /** @type {ReturnType<typeof queryPlace>} */
+  const place = ids ? null : queryPlace();
+  if (place && place.around) {
+    frameAround(place.around, LOCATE_COUNT * 2);
+    return;
+  }
+  /* a search draws every place it lists: each one is marked, so it gets a pin whatever the zoom */
+  if (!ids && listed.length <= MARK_ALL_MAX) {
+    for (const venue of listed) marked.add(venue.id);
+    syncPins();
+    for (const venue of listed) {
+      /** @type {Pin | undefined} */
+      const pin = pins.get(venue.id);
+      if (pin && pin.on) {
+        pin.el.classList.add('is-marked');
+        attach(pin, true);
+      }
+    }
+  }
+  /** @type {Venue[]} */
+  const venues = shown.length ? shown : named.length ? named : listed;
   if (!venues.length) {
     toast(t('map.noResults'));
     return;
@@ -3219,11 +3253,7 @@ function fitResults(ids) {
   const spots = venues.map((venue) => ({ mx: mercX(venue.lon), my: mercY(venue.lat) }));
   /** @type {View} */
   const view = fitView(spots, inset(free, fitRoom(look)));
-  /* a fit out to the whole area on a phone first lowers the sheet, then frames again in the larger free part */
-  if (peekForWholeArea(view.zoom)) {
-    window.setTimeout(() => fitResults(ids), reducedMotion() ? 0 : 380);
-    return;
-  }
+  /* the sheet stays where the user put it: a search fit frames in the part of the map that can be seen */
   moveTo(view, 'ease');
   tapsQuiet = tapsQuietUntil(performance.now(), EASE_TIME, reducedMotion());
   requestPass();
@@ -3381,10 +3411,54 @@ function locate(button) {
       goHome();
       return;
     }
-    /* a new point redraws "me" and flies there (onHere); the same point only flies back */
-    if (!setHere(position)) goHome();
-    toast(t('map.locate.done'));
+    framingHere = true;
+    setHere(position);
+    framingHere = false;
+    frameAround(position, LOCATE_COUNT);
   });
+}
+
+/**
+ * Frame the user's position with the nearest listed places once the map can move: at once when it is loaded, else
+ * when it first settles.
+ * @param {{lon: number, lat: number}} point The user's position.
+ * @returns {void}
+ */
+function frameWhenReady(point) {
+  if (map && map.loaded()) {
+    frameAround(point, LOCATE_COUNT);
+    return;
+  }
+  window.setTimeout(() => frameWhenReady(point), 300);
+}
+
+/**
+ * Frame a point with the nearest listed places, clear of the map buttons: the locate button frames the user with the
+ * 5 nearest places, a search for a commune frames the commune's centre with the nearest ones.
+ * @param {{lon: number, lat: number}} point The point.
+ * @param {number} howMany How many of the nearest listed places join it.
+ * @returns {void}
+ */
+function frameAround(point, howMany) {
+  if (!map) return;
+  measure();
+  measureChrome();
+  /** @type {(venue: Venue) => number} */
+  const far = (venue) => (venue.lon - point.lon) ** 2 * Math.cos((point.lat * Math.PI) / 180) ** 2 + (venue.lat - point.lat) ** 2;
+  /** @type {Venue[]} */
+  const sorted = results().listed.map((row) => row.venue).filter(hasPlace).sort((a, b) => far(a) - far(b));
+  /* in the sparse suburbs the fifth nearest place can be 4 km away: the frame keeps to AROUND_KM (at least one
+     place), so the map stays at a zoom where the places there get pins */
+  /** @type {number} */
+  const reach = (AROUND_KM / 111) ** 2;
+  /** @type {Venue[]} */
+  const nearest = sorted.slice(0, howMany).filter((venue, index) => index === 0 || far(venue) <= reach);
+  /** @type {Spot[]} */
+  const spots = [{ mx: mercX(point.lon), my: mercY(point.lat) }, ...nearest.map((venue) => ({ mx: mercX(venue.lon), my: mercY(venue.lat) }))];
+  fittedAt = performance.now();
+  moveTo(fitView(spots, inset(free, fitRoom(look))), 'ease');
+  tapsQuiet = tapsQuietUntil(performance.now(), EASE_TIME, reducedMotion());
+  pulseMe();
 }
 
 /**
@@ -3394,6 +3468,7 @@ function locate(button) {
  */
 function onHere() {
   mountScope(!mapEl || mapEl.dataset.state !== 'failed');
+  /* a venue page (a deep link) keeps its camera: only the distances change */
   if (!map || !gl) return;
   if (data.here.real) {
     if (meMarker) meMarker.setLngLat([data.here.lon, data.here.lat]);
@@ -3405,7 +3480,7 @@ function onHere() {
   }
   syncPins();
   syncHop();
-  goHome();
+  if (!framingHere && !state.selectedId) goHome();
 }
 
 /**
@@ -3519,34 +3594,23 @@ const COUNT_UNDRAWN = -2;
 const COUNT_UNKNOWN = -1;
 
 /**
- * Draw the face of a pin from what the user can eat there: the number (big and bold; "99+" past 99) when it is
- * known, a faded "0" when nothing fits, and the kind's icon when it is not known (no menu: no number, no "?").
- * Classes: has-count with a number, is-zero for 0, is-long for three characters, is-nocount for the icon (the
- * grey is-nomatch, for a place whose tags say it does not suit the profile, is set by updatePin). Only the standing body shows the face; the small dot form never does.
+ * Draw the face of a pin: the kind's icon. A number on a pin would read as a cluster, so the menu's dish count is
+ * said on the list row and the venue page, never on the pin (count is kept in the signature for the callers and
+ * the spoken label). Classes: is-nocount for the icon (the grey is-nomatch, for a place whose tags say it does not
+ * suit the profile, is set by updatePin). Only the standing body shows the face; the small dot form never does.
  * Touches the element only when the shown face changes.
  * @param {Pin} pin The pin.
- * @param {import('./store.js').EatCount | null} count The count (eatCount()), or null when not known.
+ * @param {import('./store.js').EatCount | null} _count The count (eatCount()); not drawn.
  * @returns {void}
  */
-function paintCount(pin, count) {
-  /** @type {number} */
-  const next = count ? Math.min(Math.max(0, count.n), 100) : COUNT_UNKNOWN;
-  if (pin.count === next) return;
-  pin.count = next;
+function paintCount(pin, _count) {
+  if (pin.count === COUNT_UNKNOWN) return;
+  pin.count = COUNT_UNKNOWN;
   /** @type {DOMTokenList} */
   const classes = pin.el.classList;
-  classes.toggle('has-count', next >= 0);
-  classes.toggle('is-zero', next === 0);
-  classes.toggle('is-nocount', next < 0);
-  if (next < 0) {
-    classes.remove('is-long');
-    mount(pin.num, icon(KIND[isPending(pin.venue) ? 'pending' : kindOf(pin.venue)].icon, { size: 18 }));
-    return;
-  }
-  /** @type {string} */
-  const text = pinNumber(next);
-  classes.toggle('is-long', text.length > 2);
-  pin.num.textContent = text;
+  classes.remove('has-count', 'is-zero', 'is-long');
+  classes.add('is-nocount');
+  mount(pin.num, icon(KIND[isPending(pin.venue) ? 'pending' : kindOf(pin.venue)].icon, { size: 18 }));
 }
 
 /**
@@ -5152,4 +5216,12 @@ export function init() {
     console.warn('[veggie-map] map not started:', error);
     showFallback();
   }
+  /* a user who already allowed this site to use the position gets distances from it at once, deep links included */
+  positionIfGranted().then((position) => {
+    if (!position) return;
+    framingHere = true;
+    setHere(position);
+    framingHere = false;
+    if (!state.selectedId) frameWhenReady(position);
+  });
 }
