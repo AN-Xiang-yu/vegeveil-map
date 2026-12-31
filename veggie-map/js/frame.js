@@ -184,6 +184,79 @@ export function halfStop(height, bar, peek, full, strip) {
 }
 
 /**
+ * Lift the half state of the phone sheet when an open venue page needs it: its head (name, diet line, menu chip,
+ * open-and-walk line) must show whole above the dock. It never goes above full, and it never goes lower than the
+ * plain half state.
+ * @param {number} half The plain half position (halfStop()), in pixels from the top of the window.
+ * @param {number} full The full position, in pixels from the top.
+ * @param {number} dockTop The top edge of the dock, in pixels from the top.
+ * @param {number} need How many pixels of the sheet, from its top edge, must show above the dock (0 for no need).
+ * @returns {number} The half position to use, in pixels from the top of the window.
+ */
+export function venueHalfStop(half, full, dockTop, need) {
+  if (!(need > 0)) return half;
+  return Math.max(full, Math.min(half, Math.round(dockTop - need)));
+}
+
+/**
+ * @typedef {{peek: number, half: number, full: number}} SheetStops The three resting positions of the phone sheet,
+ *   in pixels from the top of the window (full is the smallest, peek the largest).
+ */
+
+/** Pixels of drag that move the sheet to the next resting state in that direction. @type {number} */
+export const SNAP_DISTANCE = 24;
+/** Speed at release, in pixels per millisecond, that counts as a flick towards the next resting state. @type {number} */
+export const SNAP_FLICK = 0.4;
+
+/**
+ * Choose where the phone sheet comes to rest when a drag ends, the way Google Maps does: a flick (speed of at least
+ * SNAP_FLICK) moves to the next resting state in the direction of the flick, counted from where the sheet is now; a
+ * drag of at least SNAP_DISTANCE pixels moves to the next state in that direction, counted from where the drag
+ * started (a long drag that passes a state may go on to the one after it, whichever is nearer); anything shorter
+ * goes back to the nearest state. The sheet never stays between two states.
+ * @param {SheetStops} stops The resting positions.
+ * @param {number} startTop Where the sheet was when the drag started, in pixels from the top.
+ * @param {number} y Where the sheet is now.
+ * @param {number} velocity Speed at release in pixels per millisecond; negative is upwards (towards full).
+ * @returns {'peek' | 'half' | 'full'} The state to rest in.
+ */
+export function snapTarget(stops, startTop, y, velocity) {
+  /** @type {Array<'peek' | 'half' | 'full'>} */
+  const names = ['full', 'half', 'peek'];
+  /**
+   * Give the state nearest to a position among some states.
+   * @param {Array<'peek' | 'half' | 'full'>} among The states to choose from (at least one).
+   * @param {number} at The position.
+   * @returns {'peek' | 'half' | 'full'} The nearest of them.
+   */
+  const nearest = (among, at) => among.reduce((best, name) => (Math.abs(stops[name] - at) < Math.abs(stops[best] - at) ? name : best), among[0]);
+  if (Math.abs(velocity) >= SNAP_FLICK) {
+    /** @type {number} */
+    const dir = Math.sign(velocity);
+    /** @type {Array<'peek' | 'half' | 'full'>} */
+    const ahead = names.filter((name) => (dir < 0 ? stops[name] < y - 1 : stops[name] > y + 1));
+    if (!ahead.length) return nearest(names, y);
+    /* the first state ahead in the direction of the flick */
+    return ahead.reduce((best, name) => (Math.abs(stops[name] - y) < Math.abs(stops[best] - y) ? name : best), ahead[0]);
+  }
+  /** @type {number} */
+  const moved = y - startTop;
+  if (Math.abs(moved) >= SNAP_DISTANCE) {
+    /** @type {Array<'peek' | 'half' | 'full'>} */
+    const ahead = names.filter((name) => (moved < 0 ? stops[name] < startTop - 1 : stops[name] > startTop + 1));
+    if (ahead.length) {
+      /** @type {'peek' | 'half' | 'full'} */
+      const first = ahead.reduce((best, name) => (Math.abs(stops[name] - startTop) < Math.abs(stops[best] - startTop) ? name : best), ahead[0]);
+      /** @type {'peek' | 'half' | 'full'} */
+      const near = nearest(ahead, y);
+      /* past the first state ahead, the one nearer to where the sheet is wins */
+      return (moved < 0 ? y < stops[first] : y > stops[first]) ? near : first;
+    }
+  }
+  return nearest(names, y);
+}
+
+/**
  * Sample a quadratic curve (the hop arc) into a polyline.
  * @param {{x: number, y: number}} start The start point.
  * @param {{x: number, y: number}} control The control point.

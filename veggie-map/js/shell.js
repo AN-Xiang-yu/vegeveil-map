@@ -7,7 +7,7 @@ import { state, set, subscribe, venueOf, nowParis, isSaving } from './store.js';
 import { t, currentLang, isLang, translateStatic } from './i18n.js';
 import { icon } from './icons.js';
 import { html, raw, mount, on, qs, qsa, reducedMotion } from './dom.js';
-import { halfStop } from './frame.js';
+import { halfStop, venueHalfStop, snapTarget } from './frame.js';
 
 /**
  * @typedef {{mount: (root: HTMLElement) => void, show?: () => void, hide?: () => void}} Screen
@@ -68,6 +68,8 @@ const SHEET_LABELS = {
 const PEEK_SHOWN = 120;
 /** @type {number} */
 const PEEK_GAP = 8;
+/** Pixels kept clear between the head of an open venue page and the dock at the half state. @type {number} */
+const VENUE_HEAD_GAP = 10;
 /**
  * The shortest strip of map the half sheet leaves under the top bar on a phone: on a 390 x 844 phone half the window
  * already leaves it; on shorter or narrower ones (375 x 667, 360 x 800) the half sheet rests lower, so a chosen pin,
@@ -507,7 +509,26 @@ function sheetStops() {
   const full = Math.max(bar ? bar + 8 : 120, 96);
   /** @type {number} */
   const peek = Math.max(full, dockTop - PEEK_GAP - PEEK_SHOWN);
-  return { peek, half: halfStop(height, bar || full - 8, peek, full, MAP_STRIP), full };
+  return { peek, half: venueHalfStop(halfStop(height, bar || full - 8, peek, full, MAP_STRIP), full, dockTop - VENUE_HEAD_GAP, venueHeadNeed()), full };
+}
+
+/**
+ * Measure how much of the sheet, from its top edge, an open venue page needs above the dock so that its head shows
+ * whole at the half state: the handle, the top row with the back button and the head (name, kind line, diet line,
+ * menu chip, open-and-walk line), as laid out with the page scrolled to its top.
+ * @returns {number} Pixels; 0 when no venue page is shown.
+ */
+function venueHeadNeed() {
+  /** @type {HTMLElement | null} */
+  const body = qs('#panel-body');
+  /** @type {HTMLElement | null} */
+  const head = state.selectedId && state.tab === 'map' ? qs('#view-venue:not([hidden]) .venue-head') : null;
+  if (!body || !head || !head.getClientRects().length) return 0;
+  /** @type {number} */
+  const inBody = head.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop;
+  /** @type {HTMLElement | null} */
+  const grab = qs('#panel-grab');
+  return Math.ceil(inBody + (grab ? grab.offsetHeight : 24));
 }
 
 /**
@@ -533,10 +554,27 @@ export function setSheet(name) {
     app.style.setProperty('--sheet-rest', `${y}px`);
   }
   app.dataset.sheet = rest;
-  if (grab) grab.setAttribute('aria-label', SHEET_LABELS[rest]);
+  if (grab) {
+    grab.setAttribute('aria-label', SHEET_LABELS[rest]);
+    grab.setAttribute('aria-expanded', String(rest === 'full'));
+  }
   if (state.sheet !== rest) set({ sheet: rest });
   syncInert();
   window.setTimeout(layoutChanged, reducedMotion() ? 0 : 340);
+}
+
+/**
+ * Lay the sheet out again when a venue page opens or closes and that moves the half state (venueHeadNeed()); nothing
+ * happens when the sheet would stay where it is.
+ * @returns {void}
+ */
+function restOnVenue() {
+  /** @type {HTMLElement | null} */
+  const app = qs('#app');
+  if (!app || isDesktop() || state.tab !== 'map') return;
+  /** @type {number} */
+  const now = parseFloat(app.style.getPropertyValue('--sheet-y'));
+  if (!Number.isFinite(now) || Math.abs(sheetStops()[state.sheet] - now) >= 1) setSheet(state.sheet);
 }
 
 /**
@@ -592,8 +630,46 @@ function sheetTapTarget() {
 }
 
 /**
- * Wire the drag handle of the sheet. A drag moves the sheet; a click (a tap, Enter, Space, or what a screen reader
- * sends) steps through the states; the up and down arrow keys move one state.
+ * @typedef {{startY: number, startTop: number, y: number, samples: Array<{y: number, t: number}>, moved: boolean,
+ *   source: 'pointer' | 'touch', id: number}} SheetDrag A drag of the phone sheet in progress: where the finger and
+ *   the sheet started, where the sheet is now, the last positions of the finger with their times (for the speed at
+ *   release), whether it moved far enough to be a drag rather than a tap, and which events drive it.
+ */
+
+/** Pixels a finger may move before a press on the sheet head counts as a drag rather than a tap. @type {number} */
+const TAP_SLOP = 6;
+/** Milliseconds of finger positions kept to measure the speed of a flick at release. @type {number} */
+const FLICK_WINDOW = 90;
+/** The parts of the sheet a drag may start from anywhere: the handle, the list heading, the venue page's top row. @type {string} */
+const SHEET_HEAD = '.panel__grab, .list-head, .venue-top';
+/** Controls inside the sheet head that a tap presses instead of moving the sheet. @type {string} */
+const HEAD_CONTROLS = 'button:not(.panel__grab), a[href], input, select, textarea, summary, label, [role="button"]';
+
+/**
+ * Give the speed of the finger at the end of a drag, from the positions of the last FLICK_WINDOW milliseconds.
+ * @param {Array<{y: number, t: number}>} samples Positions and times, oldest first.
+ * @returns {number} Pixels per millisecond; negative is upwards.
+ */
+function flickSpeed(samples) {
+  if (samples.length < 2) return 0;
+  /** @type {{y: number, t: number}} */
+  const last = samples[samples.length - 1];
+  /** @type {{y: number, t: number}} */
+  const first = samples.find((sample) => last.t - sample.t <= FLICK_WINDOW) || samples[0];
+  /** @type {number} */
+  const dt = last.t - first.t;
+  return dt > 0 ? (last.y - first.y) / dt : 0;
+}
+
+/**
+ * Wire the phone sheet so it moves like the one of Google Maps. A drag on the handle, the list heading or the venue
+ * page's top row moves the sheet with the finger (a transform, nothing is laid out again); at release a drag of
+ * SNAP_DISTANCE pixels or a flick goes on to the next resting state, anything else falls back to the nearest one
+ * (snapTarget() in js/frame.js). Inside the list, a drag down while the list is at its top folds the sheet, and on a
+ * folded sheet a drag up opens it; otherwise the list scrolls. A tap on the handle, or on the heading outside its
+ * controls, steps peek → half → full → half; Enter and Space on the handle do the same, the arrow keys move one state.
+ * Pointer events drive the head (touch-action: none there, so Android WebView does not take the gesture); touch
+ * events drive the list, where the browser must keep its own scrolling until the sheet takes over.
  * @returns {void}
  */
 function initSheetDrag() {
@@ -603,60 +679,191 @@ function initSheetDrag() {
   const panel = qs('#panel');
   /** @type {HTMLElement | null} */
   const grab = qs('#panel-grab');
-  if (!app || !panel || !grab) return;
-  /** @type {{startY: number, startTop: number, lastY: number, lastT: number, velocity: number, moved: boolean} | null} */
+  /** @type {HTMLElement | null} */
+  const body = qs('#panel-body');
+  if (!app || !panel || !grab || !body) return;
+  /** @type {SheetDrag | null} */
   let drag = null;
   /** @type {number} */
   let draggedAt = -Infinity;
-  grab.addEventListener('pointerdown', (event) => {
-    if (isDesktop()) return;
-    grab.setPointerCapture(event.pointerId);
-    drag = { startY: event.clientY, startTop: sheetStops()[state.sheet], lastY: event.clientY, lastT: event.timeStamp, velocity: 0, moved: false };
-    panel.classList.add('is-dragging');
-  });
-  grab.addEventListener('pointermove', (event) => {
+  /** @type {{x: number, y: number, inHead: boolean, onControl: boolean} | null} */
+  let press = null;
+
+  /**
+   * Tell whether the sheet can be moved by hand now: a phone layout with the map tab shown.
+   * @returns {boolean} True when it can.
+   */
+  const movable = () => !isDesktop() && state.tab === 'map';
+
+  /**
+   * Begin a drag at a finger position.
+   * @param {number} y The finger's position, in pixels from the top of the window.
+   * @param {number} time The event's time stamp, in milliseconds.
+   * @param {'pointer' | 'touch'} source Which events drive it.
+   * @param {number} id The pointer or touch id.
+   * @returns {void}
+   */
+  const begin = (y, time, source, id) => {
+    /** @type {number} */
+    const top = sheetStops()[state.sheet];
+    drag = { startY: y, startTop: top, y: top, samples: [{ y, t: time }], moved: false, source, id };
+  };
+
+  /**
+   * Move the sheet with the finger, 1:1 between full and peek, with a soft resistance past either end.
+   * @param {number} y The finger's position.
+   * @param {number} time The event's time stamp.
+   * @returns {void}
+   */
+  const follow = (y, time) => {
     if (!drag) return;
     /** @type {{peek: number, half: number, full: number}} */
     const stops = sheetStops();
     /** @type {number} */
-    const y = Math.min(stops.peek, Math.max(stops.full, drag.startTop + event.clientY - drag.startY));
-    if (Math.abs(event.clientY - drag.startY) > 4) drag.moved = true;
-    /** @type {number} */
-    const dt = Math.max(1, event.timeStamp - drag.lastT);
-    drag.velocity = (event.clientY - drag.lastY) / dt;
-    drag.lastY = event.clientY;
-    drag.lastT = event.timeStamp;
-    if (drag.moved) app.style.setProperty('--sheet-y', `${y}px`);
-  });
+    let top = drag.startTop + y - drag.startY;
+    if (top < stops.full) top = stops.full - Math.sqrt(stops.full - top) * 2;
+    else if (top > stops.peek) top = stops.peek + Math.sqrt(top - stops.peek) * 2;
+    drag.y = top;
+    drag.samples.push({ y, t: time });
+    if (drag.samples.length > 12) drag.samples.shift();
+    if (!drag.moved) {
+      drag.moved = true;
+      panel.classList.add('is-dragging');
+    }
+    panel.style.transform = `translateY(${top}px)`;
+  };
+
   /**
-   * End a drag of the sheet: settle on the nearest state, or step one state on a tap.
-   * @type {(event: PointerEvent) => void}
+   * End a drag: the sheet settles on the state snapTarget() chooses, with a short ease (none under reduced motion).
+   * @returns {void}
    */
-  const finish = (event) => {
+  const settle = () => {
     if (!drag) return;
-    panel.classList.remove('is-dragging');
-    /** @type {{startY: number, startTop: number, lastY: number, lastT: number, velocity: number, moved: boolean}} */
+    /** @type {SheetDrag} */
     const done = drag;
     drag = null;
     if (!done.moved) return;
     draggedAt = performance.now();
-    /** @type {{peek: number, half: number, full: number}} */
-    const stops = sheetStops();
-    /** @type {number} */
-    const y = done.startTop + event.clientY - done.startY + done.velocity * 180;
-    setSheet(SHEET_ORDER.reduce((best, name) => (Math.abs(stops[name] - y) < Math.abs(stops[best] - y) ? name : best), SHEET_ORDER[0]));
+    /** @type {SheetState} */
+    const target = snapTarget(sheetStops(), done.startTop, done.y, flickSpeed(done.samples));
+    panel.classList.remove('is-dragging');
+    panel.style.removeProperty('transform');
+    setSheet(target);
   };
-  grab.addEventListener('pointerup', finish);
-  grab.addEventListener('pointercancel', finish);
+
+  /* ---- the head: pointer events (touch, mouse, pen) ---- */
+  panel.addEventListener('pointerdown', (event) => {
+    if (!movable() || drag || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    /** @type {Element | null} */
+    const target = event.target instanceof Element ? event.target : null;
+    /** @type {boolean} */
+    const inHead = Boolean(target && target.closest(SHEET_HEAD));
+    press = { x: event.clientX, y: event.clientY, inHead, onControl: Boolean(target && target.closest(HEAD_CONTROLS)) };
+    /* in the list, touch is left to the touch events below; a mouse may drag the list down from its top too */
+    if (!inHead && event.pointerType !== 'mouse') return;
+    begin(event.clientY, event.timeStamp, 'pointer', event.pointerId);
+  }, { passive: true });
+  panel.addEventListener('pointermove', (event) => {
+    if (!drag || drag.source !== 'pointer' || drag.id !== event.pointerId) return;
+    /** @type {number} */
+    const dy = event.clientY - drag.startY;
+    if (!drag.moved) {
+      if (Math.abs(dy) < TAP_SLOP) return;
+      /* a mouse press inside the list moves the sheet only downwards from the top of the list */
+      if (press && !press.inHead && !(dy > 0 && body.scrollTop <= 0) && state.sheet !== 'peek') {
+        drag = null;
+        return;
+      }
+      try {
+        panel.setPointerCapture(event.pointerId);
+      } catch (error) {
+        /* the pointer is already gone: the drag still follows the events that come */
+      }
+    }
+    follow(event.clientY, event.timeStamp);
+  }, { passive: true });
+  /**
+   * End the pointer drag of the head.
+   * @type {(event: PointerEvent) => void}
+   */
+  const pointerEnd = (event) => {
+    if (!drag || drag.source !== 'pointer' || drag.id !== event.pointerId) return;
+    if (event.type === 'pointerup' && drag.moved) follow(event.clientY, event.timeStamp);
+    settle();
+  };
+  panel.addEventListener('pointerup', pointerEnd, { passive: true });
+  panel.addEventListener('pointercancel', pointerEnd, { passive: true });
+
+  /* ---- the list: touch events, so the list keeps its native scrolling until the sheet takes the gesture ---- */
+  body.addEventListener('touchstart', (event) => {
+    if (!movable() || drag || event.touches.length !== 1) return;
+    /** @type {Element | null} */
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && target.closest(SHEET_HEAD)) return;
+    /** @type {Touch} */
+    const touch = event.touches[0];
+    begin(touch.clientY, event.timeStamp, 'touch', touch.identifier);
+  }, { passive: true });
+  /* not passive: once the sheet takes the gesture, the list must not scroll as well */
+  body.addEventListener('touchmove', (event) => {
+    if (!drag || drag.source !== 'touch') return;
+    /** @type {Touch | undefined} */
+    const touch = Array.from(event.changedTouches).find((item) => item.identifier === drag?.id);
+    if (!touch) return;
+    if (!drag.moved) {
+      /** @type {number} */
+      const dy = touch.clientY - drag.startY;
+      if (Math.abs(dy) < TAP_SLOP) return;
+      /** @type {boolean} */
+      const takes = (dy > 0 && body.scrollTop <= 0 && state.sheet !== 'peek') || (dy < 0 && state.sheet === 'peek');
+      if (!takes) {
+        drag = null;
+        return;
+      }
+    }
+    if (event.cancelable) event.preventDefault();
+    follow(touch.clientY, event.timeStamp);
+  }, { passive: false });
+  /**
+   * End the touch drag of the list.
+   * @type {(event: TouchEvent) => void}
+   */
+  const touchEnd = (event) => {
+    if (!drag || drag.source !== 'touch') return;
+    if (!Array.from(event.changedTouches).some((item) => item.identifier === drag?.id)) return;
+    settle();
+  };
+  body.addEventListener('touchend', touchEnd, { passive: true });
+  body.addEventListener('touchcancel', touchEnd, { passive: true });
+
+  /* ---- taps ---- */
+  /* the click that ends a drag presses nothing */
+  panel.addEventListener('click', (event) => {
+    if (performance.now() - draggedAt < DRAG_CLICK_GRACE && event.detail !== 0) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
   grab.addEventListener('click', () => {
-    if (isDesktop() || performance.now() - draggedAt < DRAG_CLICK_GRACE) return;
+    if (!movable() || performance.now() - draggedAt < DRAG_CLICK_GRACE) return;
+    setSheet(sheetTapTarget());
+  });
+  /* a tap on the list heading or the venue page's top row, outside their controls, steps the sheet like the handle */
+  panel.addEventListener('click', (event) => {
+    /** @type {Element | null} */
+    const target = event.target instanceof Element ? event.target : null;
+    if (!movable() || !target || event.detail === 0 || target.closest('.panel__grab')) return;
+    if (!target.closest('.list-head, .venue-top') || target.closest(HEAD_CONTROLS)) return;
+    if (!press || Math.hypot(event.clientX - press.x, event.clientY - press.y) > TAP_SLOP) return;
     setSheet(sheetTapTarget());
   });
   grab.addEventListener('keydown', (event) => {
     /** @type {SheetState | null} */
     let target = null;
-    if (event.key === 'ArrowUp') target = sheetStep(1);
-    else if (event.key === 'ArrowDown') target = sheetStep(-1);
+    if (event.key === 'ArrowUp' || event.key === 'PageUp') target = sheetStep(1);
+    else if (event.key === 'ArrowDown' || event.key === 'PageDown') target = sheetStep(-1);
+    else if (event.key === 'Home') target = 'full';
+    else if (event.key === 'End') target = 'peek';
     if (!target) return;
     event.preventDefault();
     setSheet(target);
@@ -1374,6 +1581,7 @@ export function initShell() {
       syncView();
       writeRoute(false);
       if (keys.has('tab') && state.tab === 'map') setSheet(state.sheet);
+      else if (keys.has('selectedId')) restOnVenue();
     }
     if (keys.has('look')) applyLook();
     if (keys.has('lang')) reloadForLanguage();

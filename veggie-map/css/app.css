@@ -52,6 +52,14 @@ button {
   cursor: pointer;
 }
 
+/* taps answer at once: no wait for a possible double-tap zoom */
+button,
+a,
+summary,
+label {
+  touch-action: manipulation;
+}
+
 img,
 svg {
   display: block;
@@ -114,6 +122,8 @@ a {
   --dock-gap: calc(env(safe-area-inset-bottom, 0px) + 12px);
   --sheet-y: 50vh;
   --sheet-rest: 50vh;
+  --t-snap: 240ms;
+  --ease-snap: cubic-bezier(0.22, 1.12, 0.36, 1);
 }
 
 .stage,
@@ -177,6 +187,12 @@ a {
     mask-image: linear-gradient(to bottom, var(--ink) calc(var(--peek-cut) - 24px), transparent var(--peek-cut));
   }
 
+  /* the sheet's head is a drag handle as a whole: the browser must not take a gesture that starts there */
+  .app[data-tab="map"] .list-head,
+  .app[data-tab="map"] .venue-top {
+    touch-action: none;
+  }
+
   .app[data-tab="map"][data-sheet="peek"] .panel:not(.is-dragging) .panel__body {
     -webkit-mask-image: linear-gradient(to bottom, var(--ink) var(--peek-cut), transparent var(--peek-cut));
     mask-image: linear-gradient(to bottom, var(--ink) var(--peek-cut), transparent var(--peek-cut));
@@ -220,7 +236,9 @@ a {
   border-radius: var(--r-xl) var(--r-xl) 0 0;
   box-shadow: var(--shadow-sheet);
   transform: translateY(var(--sheet-y));
-  transition: transform var(--t-sheet) var(--ease);
+  /* a short settle with a little give at the end, like a spring (none under reduced motion, see the foot of this file) */
+  transition: transform var(--t-snap) var(--ease-snap);
+  will-change: transform;
 }
 
 .panel.is-dragging {
