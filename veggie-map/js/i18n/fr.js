@@ -873,6 +873,7 @@ export const STRINGS = {
   "planner.tab.nearest": "Le plus proche",
   "planner.tab.richest": "Le mieux renseigné",
   "planner.tab.taste": "Le plus fidèle à ta demande",
+  "planner.tab.other": "Autre choix",
   "planner.tabLabel": "Plan {key} : {label}, {name}",
   "planner.tabs": "Plans",
   "planner.timeline": "Déroulé",

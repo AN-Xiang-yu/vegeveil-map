@@ -873,6 +873,7 @@ export const STRINGS = {
   "planner.tab.nearest": "最近",
   "planner.tab.richest": "信息最全",
   "planner.tab.taste": "最对口味",
+  "planner.tab.other": "另一选择",
   "planner.tabLabel": "方案 {key}：{label}，{name}",
   "planner.tabs": "方案",
   "planner.timeline": "时间线",

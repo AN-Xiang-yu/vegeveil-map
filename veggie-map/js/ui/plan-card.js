@@ -1,7 +1,7 @@
 /**
  * The planner's card for the plan in focus, and the head of the results: notices, what was widened, why nothing was
  * found. Leave-by first when the request goes home, then the venue's name as the data has it (never translated), its
- * place and the dish count chip, the merged caveat line, the timeline, the four buttons (出发, 电话, 给店员看, 保存),
+ * place and the dish count chip, the merged caveat line, the timeline, the three buttons (电话, 给店员看, 保存; 出发 is the dock's centre key),
  * and 为什么 with the sources and their dates. Every word comes from js/planner/plan-text.js.
  */
 import { t } from '../i18n.js';
@@ -71,7 +71,6 @@ export function planMarkup(plan, result, homeNames) {
       </li>`)}
     </ol>
     <div class="plan-card__acts">
-      <button class="btn btn--primary" type="button" data-card="go" data-id="${plan.venue.id}">${raw(icon('walk', { size: 18 }))}<span>${t('planner.goButton')}</span></button>
       ${phone ? html`<a class="btn btn--line" href="tel:${phone.replace(/[^0-9+]/g, '')}" aria-label="${t('planner.callLabel', { name: plan.venue.name })}">${raw(icon('phone', { size: 18 }))}<span>${t('planner.call')}</span></a>` : ''}
       <button class="btn btn--line" type="button" data-card="staff">${raw(icon('dietcard', { size: 18 }))}<span>${t('planner.staff')}</span></button>
       <button class="btn btn--line" type="button" data-card="save" data-id="${plan.venue.id}">${raw(icon('bookmark', { size: 18 }))}<span>${t('planner.save')}</span></button>

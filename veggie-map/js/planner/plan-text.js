@@ -69,7 +69,7 @@ export function factOf(plan, id) {
  * @returns {string} The words ('' for a plan without a label).
  */
 export function labelText(label) {
-  return label ? t(`planner.tab.${label}`) : '';
+  return t(`planner.tab.${label || 'other'}`);
 }
 
 /**
