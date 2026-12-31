@@ -326,18 +326,39 @@ a {
   gap: 3px;
 }
 
-.dock__mine > span,
+.dock__face > span,
 .dock__tab > span {
   line-height: 1.1;
 }
 
-/* the mark and the word sit over the dome's highlight */
-.dock__mine > svg,
-.dock__mine > span {
+/* the mark and the word sit over the dome's highlight. The key has two faces in the same place, 忌口卡 and 出发
+   (data-mode, set by js/shell.js): the one not in use fades and shrinks a little out of the way */
+.dock__faces {
   position: relative;
+  display: grid;
+  place-items: center;
 }
 
-.dock__mine > svg {
+.dock__face {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: var(--mine-flow, column);
+  align-items: center;
+  justify-content: center;
+  gap: 1px 4px; /* 1px under the icon (column), 4px beside it (row) */
+  white-space: nowrap;
+  transition: opacity 180ms linear, transform 220ms var(--ease);
+}
+
+.dock__mine[data-mode="card"] .dock__face--go,
+.dock__mine[data-mode="go"] .dock__face--card {
+  opacity: 0;
+  transform: scale(0.8);
+  visibility: hidden;
+  transition: opacity 180ms linear, transform 220ms var(--ease), visibility 0s linear 180ms;
+}
+
+.dock__face > svg {
   width: var(--mine-icon);
   height: var(--mine-icon);
 }

@@ -111,7 +111,8 @@ const STATE_ATTRIBUTES = ['data-pop', 'data-on', 'data-base'];
  */
 const DRAG_CLICK_GRACE = 400;
 /**
- * The spoken name of the clear jelly key in the middle of the dock, which opens the diet card from any tab.
+ * The spoken name of the clear jelly key in the middle of the dock while it is 忌口卡 (no venue open): it opens the
+ * diet card from any tab.
  * @type {string}
  */
 const CARD_KEY_LABEL = t('dock.cardLabel');
@@ -1312,9 +1313,10 @@ function writeRoute(replace) {
 }
 
 /**
- * Draw the navigation dock: the two tabs and, between them, the clear jelly key 忌口卡 that opens the diet card for
- * the waiter (the 'card' overlay of js/ui/profile.js) from any tab, without leaving the page. The card also opens from
- * the venue page (给店员看), the list heading's diet line and 我的.
+ * Draw the navigation dock: the two tabs and, between them, the clear jelly key. With no venue open the key is
+ * 忌口卡 and opens the diet card for the waiter (the 'card' overlay of js/ui/profile.js) from any tab, without leaving
+ * the page. While a real venue's page is open it becomes 出发 and one tap starts the way there (syncKey(), goVenue()).
+ * The card also opens from the venue page (给店员看), the list heading's diet line and 我的.
  * @returns {void}
  */
 function initDock() {
@@ -1327,13 +1329,61 @@ function initDock() {
    */
   const tabButton = (entry) => html`<button class="dock__tab" type="button" data-tab="${entry.tab}">${raw(icon(entry.icon, { size: 24, cls: 'dock__line' }))}${raw(icon(entry.icon, { size: 24, fill: true, cls: 'dock__fill' }))}<span>${entry.label}</span></button>`;
   mount(dock, html`${tabButton(TABS[0])}
-    <button class="dock__mine" id="diet-card-key" type="button" aria-label="${CARD_KEY_LABEL}">${raw(icon('dietcard', { size: 22 }))}<span>${t('dock.card')}</span></button>
+    <button class="dock__mine" id="diet-card-key" type="button" data-mode="card" aria-label="${CARD_KEY_LABEL}"><span class="dock__faces"><span class="dock__face dock__face--card">${raw(icon('dietcard', { size: 22 }))}<span>${t('dock.card')}</span></span><span class="dock__face dock__face--go" aria-hidden="true">${raw(icon('walk', { size: 22 }))}<span>${t('dock.go')}</span></span></span></button>
     ${tabButton(TABS[1])}`);
   on(dock, 'click', '.dock__tab', (_event, target) => pickTab(/** @type {'map' | 'me'} */ (target.dataset.tab)));
   on(dock, 'click', '#diet-card-key', (_event, key) => {
     key.focus({ preventScroll: true }); /* a browser that does not focus a clicked button still gets the focus back here */
-    openOverlay('card');
+    if (key.dataset.mode === 'go') goVenue();
+    else openOverlay('card');
   });
+  syncKey();
+}
+
+/**
+ * Name the venue the centre key leads to: the real venue whose page is open on the map tab.
+ * @returns {import('./store.js').Venue | null} The venue, or null when the key is 忌口卡.
+ */
+function keyVenue() {
+  if (state.tab !== 'map' || !state.selectedId) return null;
+  /** @type {import('./store.js').Venue | null} */
+  const venue = venueOf(state.selectedId);
+  return venue && venue.source !== 'overture' && Number.isFinite(venue.lon) && Number.isFinite(venue.lat) ? venue : null;
+}
+
+/**
+ * Make the centre key fit what is on screen: 出发 with a walking figure while a real venue's page is open, 忌口卡
+ * otherwise. Both faces are drawn; css/app.css crossfades between them. The spoken name follows.
+ * @returns {void}
+ */
+function syncKey() {
+  /** @type {HTMLElement | null} */
+  const key = qs('#diet-card-key');
+  if (!key) return;
+  /** @type {import('./store.js').Venue | null} */
+  const venue = keyVenue();
+  /** @type {'go' | 'card'} */
+  const mode = venue ? 'go' : 'card';
+  key.dataset.mode = mode;
+  key.setAttribute('aria-label', venue ? t('dock.goLabel', { name: venue.name || t('map.unnamed') }) : CARD_KEY_LABEL);
+  /** @type {HTMLElement | null} */
+  const card = qs('.dock__face--card', key);
+  /** @type {HTMLElement | null} */
+  const go = qs('.dock__face--go', key);
+  if (card) card.setAttribute('aria-hidden', String(mode !== 'card'));
+  if (go) go.setAttribute('aria-hidden', String(mode !== 'go'));
+}
+
+/**
+ * Start the way to the open venue, as its page's route section does: walking under about 2 km, public transport
+ * beyond (js/nav.js routeMode). js/ui/venue.js answers the vm:go event; a folded sheet comes up to half first so the
+ * route shows.
+ * @returns {void}
+ */
+function goVenue() {
+  if (!keyVenue()) return;
+  if (!isDesktop() && state.sheet === 'peek') setSheet('half');
+  document.dispatchEvent(new CustomEvent('vm:go', { detail: { id: state.selectedId } }));
 }
 
 /**
@@ -1582,6 +1632,7 @@ export function initShell() {
       writeRoute(false);
       if (keys.has('tab') && state.tab === 'map') setSheet(state.sheet);
       else if (keys.has('selectedId')) restOnVenue();
+      syncKey();
     }
     if (keys.has('look')) applyLook();
     if (keys.has('lang')) reloadForLanguage();

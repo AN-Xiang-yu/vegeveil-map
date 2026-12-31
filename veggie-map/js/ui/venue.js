@@ -1,6 +1,7 @@
 /**
  * The venue page: the real venue's page (js/ui/venue-real.js) or the page of a new place still to be confirmed
- * (js/ui/fresh.js), with its actions (保存, 分享, 给店员看, 怎么去) and the way there (js/ui/venue-nav.js).
+ * (js/ui/fresh.js), with its actions (保存, 分享, 电话, 给店员看) and the way there (js/ui/venue-nav.js), which the dock's
+ * centre key 出发 opens.
  * The app has no ratings, sample reviews or booking flow: a page only shows what the venue's own listing says.
  */
 import { state, subscribe, toggleIn, venueOf, distanceOf } from '../store.js';
@@ -293,16 +294,6 @@ function runAction(act, button) {
   else if (act === 'card') {
     button.focus({ preventScroll: true }); /* a browser that does not focus a clicked button still gets the focus back here */
     openOverlay('card');
-  } else if (act === 'go') {
-    /* 路线 shows 怎么去 on walking under about 2 km, on public transport beyond (routeMode), and brings it up */
-    /** @type {HTMLElement | null} */
-    const box = root ? qs('[data-part="nav-box"]', root) : null;
-    if (box) box.hidden = false;
-    button.setAttribute('aria-expanded', 'true');
-    /** @type {HTMLElement | null} */
-    const tab = root ? qs(`[data-nav="tab"][data-tab="${routeMode(distanceOf(venue).meters)}"]`, root) : null;
-    if (tab && tab.getAttribute('aria-pressed') !== 'true') tab.click();
-    bringUp('#nav-title');
   } else if (act === 'copy-address') copyAddress(venue);
   else if (act === 'share') share(venue);
   else if (act === 'save') {
@@ -316,6 +307,37 @@ function runAction(act, button) {
     if (panel) panel.hidden = true;
     refocus('[data-act="share"]');
   }
+}
+
+/**
+ * Show the way to the venue: open 怎么去 on walking under about 2 km, on public transport beyond (routeMode), and
+ * bring it up. The dock's centre key 出发 asks for this (event vm:go from js/shell.js).
+ * @param {Venue} venue The venue on the page.
+ * @returns {void}
+ */
+function startRoute(venue) {
+  /** @type {HTMLElement | null} */
+  const box = root ? qs('[data-part="nav-box"]', root) : null;
+  if (!box) return;
+  box.hidden = false;
+  /** @type {HTMLElement | null} */
+  const tab = root ? qs(`[data-nav="tab"][data-tab="${routeMode(distanceOf(venue).meters)}"]`, root) : null;
+  if (tab && tab.getAttribute('aria-pressed') !== 'true') tab.click();
+  bringUp('#nav-title');
+}
+
+/**
+ * Answer the dock's 出发: start the way to the venue whose page is open.
+ * @param {Event} event The vm:go event, with the venue id in its detail.
+ * @returns {void}
+ */
+function onGo(event) {
+  /** @type {unknown} */
+  const id = event instanceof CustomEvent && event.detail ? event.detail.id : null;
+  if (!active || !root || id !== drawnId) return;
+  /** @type {Venue | null} */
+  const venue = venueOf(drawnId);
+  if (venue) startRoute(venue);
 }
 
 /**
@@ -401,6 +423,7 @@ function onMinute() {
 export function init() {
   subscribe(onState);
   document.addEventListener('vm:minute', onMinute);
+  document.addEventListener('vm:go', onGo);
   registerScreen('venue', { mount: mountVenue, show, hide });
   SHORT_PHONE.addEventListener('change', onShortPhone);
 }

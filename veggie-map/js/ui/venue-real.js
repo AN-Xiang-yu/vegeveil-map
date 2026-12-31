@@ -1,6 +1,7 @@
 /**
  * The venue page of a real place (OpenStreetMap). One screen, one primary action: the name, one diet sentence, one
- * line with the open state and the walk, then 路线 · 电话 · 给店员看 (收藏 and 分享 as small icons). Everything else
+ * line with the open state and the walk, then 电话 · 给店员看 (收藏 and 分享 as small icons; the way there starts from the
+ * dock's 出发). Everything else
  * is behind one 更多信息 disclosure. There is no rating, sample review, photo or booking flow.
  * js/ui/venue.js draws the page and handles its buttons; this module builds the markup.
  */
@@ -301,7 +302,7 @@ export function checkMarkup(venue) {
  * Tell whether 给店员看 is the main button of a real venue's page: when the diet tags do not settle it for the
  * profile (check or ask), or the profile avoids anything at all; never when the listing says the place has nothing
  * for the profile (no). That is the usual case: the listing has no menu, so the card for the waiter is how a meal
- * gets ordered. Otherwise 路线 leads.
+ * gets ordered. Otherwise neither button of the row leads (the dock's 出发 does).
  * @param {Venue} venue A real venue.
  * @returns {boolean} True when the card button carries the primary weight.
  */
@@ -313,8 +314,9 @@ export function cardLeads(venue) {
 }
 
 /**
- * Build the action row of a real venue: 路线, 电话 when the listing has a number, 给店员看 (收藏 and 分享 are small
- * icons next to the name). The website is under 更多信息.
+ * Build the action row of a real venue: 电话 when the listing has a number and 给店员看 (收藏 and 分享 are small
+ * icons next to the name). The way there starts from the dock's centre key 出发, the one big button while a venue
+ * is open, so the row has no 路线 of its own: two equal routes would only compete. The website is under 更多信息.
  * @param {Venue} venue A real venue.
  * @returns {string} The row with the hidden panel for a failed copy.
  */
@@ -326,7 +328,6 @@ function actionsMarkup(venue) {
   return html`
     <div class="venue-actions">
       <div class="venue-actions__main">
-        <button class="btn${card ? '' : ' btn--primary'}" type="button" data-act="go" aria-controls="venue-nav-box" aria-expanded="false">${raw(icon('walk', { size: 18 }))}${t('real.route')}</button>
         ${call ? html`<a class="btn" href="${call.href}" data-contact="tel">${raw(icon('phone', { size: 18 }))}${call.label}</a>` : ''}
         <button class="btn${card ? ' btn--primary' : ''}" type="button" data-act="card">${raw(icon('dietcard', { size: 18 }))}${t('venue.showStaff')}</button>
       </div>
@@ -452,7 +453,7 @@ function footMarkup(venue) {
 
 /**
  * Build the whole page of a real venue: the head (name, one diet sentence, one hours-and-walk line), the actions,
- * the way there (shown by 路线), and everything else behind one 更多信息 disclosure: what the diet sentence stands
+ * the way there (opened by the dock's 出发), and everything else behind one 更多信息 disclosure: what the diet sentence stands
  * on, the week's hours, address and links, the notes from the venue's site and the hygiene inspection, the dates,
  * the community check, 信息不对？, 我是店主 and the data credit.
  * @param {Venue} venue A real venue.
@@ -510,8 +511,6 @@ export function drawRealFit(root, venue) {
   /** @type {HTMLElement | null} */
   const card = qs('.venue-actions__main [data-act="card"]', root);
   /** @type {HTMLElement | null} */
-  const go = qs('.venue-actions__main [data-act="go"]', root);
-  /** @type {HTMLElement | null} */
   const head = qs('[data-part="head-fit"]', root);
   if (head) {
     head.textContent = dietSentence(venue, fit);
@@ -523,7 +522,6 @@ export function drawRealFit(root, venue) {
   }
   if (box) mount(box, fitMarkup(venue));
   if (card) card.classList.toggle('btn--primary', cardLeads(venue));
-  if (go) go.classList.toggle('btn--primary', !cardLeads(venue));
 }
 
 /**

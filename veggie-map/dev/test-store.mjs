@@ -408,7 +408,8 @@ check('every look sets the tokens of the centre key 忌口卡', lookNames.every(
 check('the dock draws the centre key 忌口卡 that opens the diet card', [/id="diet-card-key"/.test(shellSource), /'#diet-card-key'[^]*?openOverlay\('card'\)/.test(shellSource), /\.dock__mine \{/.test(readFileSync(path.join(ROOT, 'css/app.css'), 'utf8'))], [true, true, true]);
 /** @type {string} */
 const venueSource = readFileSync(path.join(ROOT, 'js/ui/venue-real.js'), 'utf8');
-check('the venue page has 路线, 给店员看 and no longer the zero-match link', [venueSource.includes('data-act="card">${raw(icon(\'dietcard\', { size: 18 }))}${t(\'venue.showStaff\')}'), venueSource.includes('data-act="go"'), venueSource.includes('给服务员看我的忌口')], [true, true, false]);
+check('the venue page has 给店员看, no 路线 of its own (the dock\'s 出发 starts the way) and no zero-match link', [venueSource.includes('data-act="card">${raw(icon(\'dietcard\', { size: 18 }))}${t(\'venue.showStaff\')}'), venueSource.includes('data-act="go"'), venueSource.includes('给服务员看我的忌口')], [true, false, false]);
+check('the centre key becomes 出发 on an open venue and starts the way there', [/data-mode="go"|dataset\.mode = mode/.test(shellSource), /mode === 'go'\) goVenue\(\)/.test(shellSource), /CustomEvent\('vm:go'/.test(shellSource), readFileSync(path.join(ROOT, 'js/ui/venue.js'), 'utf8').includes("addEventListener('vm:go', onGo)")], [true, true, true, true]);
 /** @type {string} */
 const mainSource = readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
 check('the dock has 地图 and 我的 only: no feed, meet-ups, booking or 3D module is loaded', [/const TABS = \[[^\]]*'(feed|meet)'/.test(shellSource), ['feed', 'meetups', 'booking', 'viewer3d'].filter((name) => mainSource.includes(`./ui/${name}.js`))], [false, []]);
