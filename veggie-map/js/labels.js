@@ -3,6 +3,7 @@
  * of wording that several screens share (the counter word of a menu, the clock line).
  */
 
+import { cardNote } from './diet-card-text.js';
 import { t, currentLang, listSep, ordinal, weekdayName, formatClock, formatDistance, formatMinutes } from './i18n.js';
 
 /** @type {Record<string, {label: string, long: string, icon: string, mark: string}>} */
@@ -142,36 +143,6 @@ export const AVOID_OPTIONS = [
   { code: 'celery', label: t('avoid.celery'), hint: '' },
 ];
 
-/** @type {Record<string, string>} */
-export const FR_BASE = {
-  vegan: 'Je suis végane\u00a0: je ne mange ni viande, ni poisson, ni œufs, ni produits laitiers, ni miel.',
-  'ovo-lacto': 'Je suis végétarien(ne)\u00a0: je ne mange ni viande ni poisson. Je mange des œufs et des produits laitiers.',
-  lacto: 'Je suis végétarien(ne)\u00a0: je ne mange ni viande, ni poisson, ni œufs. Je mange des produits laitiers.',
-  ovo: 'Je suis végétarien(ne)\u00a0: je ne mange ni viande, ni poisson, ni produits laitiers. Je mange des œufs.',
-};
-
-/** @type {Record<string, string>} */
-export const FR_AVOID = {
-  allium: "Je ne mange pas d'ail, d'oignon, d'oignon vert, d'échalote, de poireau ni de ciboulette.",
-  alcohol: "Pas d'alcool, y compris dans la cuisson.",
-  honey: 'Pas de miel.',
-  spicy: 'Pas de piment.',
-  gluten: 'Pas de gluten (blé, orge, seigle).',
-  nuts: 'Pas de fruits à coque (noix, amandes, noisettes).',
-  peanuts: "Pas d'arachides.",
-  soy: 'Pas de soja.',
-  sesame: 'Pas de sésame.',
-  mustard: 'Pas de moutarde.',
-  celery: 'Pas de céleri.',
-};
-
-/**
- * The request that closes the French side of the ordering card (a no-break space before the question mark, as French
- * typography wants).
- * @type {string}
- */
-export const FR_CLOSE = "Pourriez-vous m'indiquer les plats qui me conviennent\u00a0? Merci beaucoup.";
-
 /**
  * Give the short label of an avoid code, allergen or flag, in the language of the interface.
  * @param {string} code A code such as "allium", "gluten" or "spicy".
@@ -305,18 +276,13 @@ export function departmentOfWord(word) {
 }
 
 /**
- * Write the French note that explains a dietary profile to restaurant staff.
+ * Write the French note that explains a dietary profile to restaurant staff, without the closing request
+ * (js/diet-card-text.js holds the words of the card in its three languages).
  * @param {{base: string, avoid: string[]}} profile The profile to explain.
  * @returns {string} One or more French sentences.
  */
 export function profileFrench(profile) {
-  /** @type {string[]} */
-  const parts = [FR_BASE[profile.base] || FR_BASE['ovo-lacto']];
-  for (const code of profile.avoid) {
-    if (coveredByBase(profile.base, code)) continue;
-    if (FR_AVOID[code]) parts.push(FR_AVOID[code]);
-  }
-  return parts.join(' ');
+  return cardNote(profile, 'fr', false);
 }
 
 /**

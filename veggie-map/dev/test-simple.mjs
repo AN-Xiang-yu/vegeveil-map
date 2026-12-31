@@ -209,6 +209,16 @@ check('a Sunday arrival is closed', nav.openOnArrival(lunch, { year: 2027, month
 check('a public holiday the hours name is read', nav.openOnArrival(hours.parseHours('Mo-Su 12:00-22:00; PH off'), { year: 2027, month: 1, day: 1 }, 13 * 60), false);
 check('hours that cannot be read say nothing', [nav.openOnArrival(hours.parseHours('sur rendez-vous'), thursday, 600), nav.openOnArrival(undefined, thursday, 600)], [null, null]);
 
+// ---- the diet card (js/diet-card-text.js) ----
+/** @type {typeof import('../js/diet-card-text.js')} */
+const card = await import('../js/diet-card-text.js');
+check('五辛 is the full list on the Chinese card', card.cardNote({ base: 'vegan', avoid: ['allium'] }, 'zh').includes('葱、蒜、韭菜、洋葱、薤（藠头）、兴渠'), true);
+check('the French card names every allium, asa-fœtida included', ['ail', 'oignon', 'oignon vert', 'échalote', 'poireau', 'ciboulette', 'asa-fœtida'].every((word) => card.cardNote({ base: 'lacto', avoid: ['allium'] }, 'fr').includes(word)), true);
+check('a strict diet adds broth, animal fat, gelatine and fish sauce in each language; 有素就行 does not', [card.cardNote({ base: 'vegan', avoid: [] }, 'fr').includes('gélatine'), card.cardNote({ base: 'ovo', avoid: [] }, 'en').includes('fish sauce'), card.cardNote({ base: 'lacto', avoid: [] }, 'zh').includes('鱼露'), card.cardNote({ base: 'flex', avoid: [] }, 'fr').includes('gélatine')], [true, true, true, false]);
+check('French card typography: a no-break space before ? and :', /\u00a0\?/.test(card.cardNote({ base: 'vegan', avoid: [] }, 'fr')) && /\u00a0:/.test(card.cardNote({ base: 'vegan', avoid: [] }, 'fr')), true);
+check('honey is said once for a vegan', card.cardNote({ base: 'vegan', avoid: ['honey'] }, 'en').split('honey').length - 1, 1);
+check('the card has three languages', card.CARD_LANGS, ['fr', 'en', 'zh']);
+
 for (const line of tally.failed) console.log(`  FAILED ${line}`);
 console.log(`${tally.passed} passed, ${tally.failed.length} failed`);
 process.exit(tally.failed.length ? 1 : 0);

@@ -1,20 +1,20 @@
 /**
- * 忌口档案 (the dietary profile editor) and 忌口卡 (the note shown to restaurant staff, in French and English).
- * The editor works on a draft copy of the profile and shows, next to the choices, how many venues may fit the
- * draft compared with the saved profile. Nothing changes until "保存忌口".
+ * 忌口档案 (the dietary profile editor), the small first-visit sheet that asks for the diet once, and 忌口卡 (the note
+ * shown to restaurant staff, full screen, one language at a time: French, English or Chinese). The editor works on a
+ * draft copy of the profile; nothing changes until "保存忌口".
  */
-import { data, state, set, mineKeeps } from '../store.js';
+import { state, set } from '../store.js';
 import { registerOverlay, openOverlay, toast, guardTaps } from '../shell.js';
-import { BASE, AVOID_OPTIONS, FR_CLOSE, profileLine, profileFrench, coveredByBase } from '../labels.js';
+import { BASE, AVOID_OPTIONS, coveredByBase } from '../labels.js';
+import { cardNote, cardLangName, CARD_LANGS } from '../diet-card-text.js';
 import { icon } from '../icons.js';
 import { t, tn } from '../i18n.js';
 import { html, raw, mount, on, qs, qsa, reducedMotion } from '../dom.js';
 
 /**
  * @typedef {import('../store.js').Profile} Profile
- * @typedef {{venues: number, venueTotal: number}} Reach
- * @typedef {{text: string, tone: 'same' | 'less' | 'more'}} Difference
  * @typedef {{code: string, label: string, hint: string}} AvoidOption
+ * @typedef {import('../diet-card-text.js').CardLang} CardLang
  */
 
 /**
@@ -22,41 +22,6 @@ import { html, raw, mount, on, qs, qsa, reducedMotion } from '../dom.js';
  * @type {{min: number, max: number}}
  */
 const BIG_TYPE = { min: 22, max: 96 };
-
-/**
- * The English sentence for each base diet; the counterpart of FR_BASE in labels.js.
- * @type {Record<string, string>}
- */
-const EN_BASE = {
-  vegan: "I am vegan: I don't eat meat, fish, eggs, dairy products or honey.",
-  'ovo-lacto': "I am vegetarian: I don't eat meat or fish. I do eat eggs and dairy products.",
-  lacto: "I am vegetarian: I don't eat meat, fish or eggs. I do eat dairy products.",
-  ovo: "I am vegetarian: I don't eat meat, fish or dairy products. I do eat eggs.",
-};
-
-/**
- * The English sentence for each thing to avoid; the counterpart of FR_AVOID in labels.js.
- * @type {Record<string, string>}
- */
-const EN_AVOID = {
-  allium: "I don't eat garlic, onions, spring onions, shallots, leeks or chives.",
-  alcohol: 'No alcohol, not even in cooking.',
-  honey: 'No honey.',
-  spicy: 'No chilli.',
-  gluten: 'No gluten (wheat, barley, rye).',
-  nuts: 'No tree nuts (walnuts, almonds, hazelnuts).',
-  peanuts: 'No peanuts.',
-  soy: 'No soy.',
-  sesame: 'No sesame.',
-  mustard: 'No mustard.',
-  celery: 'No celery.',
-};
-
-/**
- * The request that closes the English side of the ordering card; the counterpart of FR_CLOSE in labels.js.
- * @type {string}
- */
-const EN_CLOSE = 'Could you tell me which dishes I can eat? Thank you.';
 
 /**
  * List the avoid codes the editor offers, in the order of the options on screen.
@@ -121,21 +86,6 @@ function copyProfile(profile) {
 }
 
 /**
- * Write the English note that explains a dietary profile to restaurant staff, sentence for sentence like profileFrench().
- * @param {Profile} profile The profile to explain.
- * @returns {string} One or more English sentences.
- */
-function profileEnglish(profile) {
-  /** @type {string[]} */
-  const parts = [EN_BASE[profile.base] || EN_BASE['ovo-lacto']];
-  for (const code of profile.avoid) {
-    if (coveredByBase(profile.base, code)) continue;
-    if (EN_AVOID[code]) parts.push(EN_AVOID[code]);
-  }
-  return parts.join(' ');
-}
-
-/**
  * Tell whether two profiles describe the same diet.
  * @param {Profile} a First profile.
  * @param {Profile} b Second profile.
@@ -156,35 +106,6 @@ function toggleAvoid(avoid, code) {
   /** @type {string[]} */
   const next = avoid.includes(code) ? avoid.filter((item) => item !== code) : [...avoid, code];
   return avoidCodes().filter((item) => next.includes(item));
-}
-
-/**
- * Count the venues whose diet tags may suit a dietary profile.
- * @param {Profile} profile The profile to measure.
- * @returns {Reach} The venues that may suit it, and all venues.
- */
-function reachOf(profile) {
-  /** @type {Reach} */
-  const reach = { venues: 0, venueTotal: data.venues.length };
-  for (const venue of data.venues) {
-    if (mineKeeps(venue, profile)) reach.venues += 1;
-  }
-  return reach;
-}
-
-/**
- * Say in words how the reach of the draft differs from the reach of the saved profile.
- * @param {Reach} now Reach of the draft.
- * @param {Reach} saved Reach of the saved profile.
- * @returns {Difference} A short sentence such as "比现在少 12 家" and whether the change loses or gains choices.
- */
-function differenceOf(now, saved) {
-  /** @type {number} */
-  const venues = now.venues - saved.venues;
-  if (!venues) return { text: t('profile.diff.same'), tone: 'same' };
-  /** @type {string} */
-  const venueWord = venues > 0 ? 'more' : 'less';
-  return { text: tn(`profile.diff.venues.${venueWord}`, Math.abs(venues)), tone: venues > 0 ? 'more' : 'less' };
 }
 
 /**
@@ -247,23 +168,6 @@ function paintPills(card, draft) {
 }
 
 /**
- * Build the fixed parts of the live panel; paintLive() fills in the numbers.
- * @returns {string} Markup of the panel content.
- */
-function liveMarkup() {
-  return html`
-    <p class="profile-live__lead">${t('profile.live.leadReal')}</p>
-    <p class="profile-live__nums">
-      <span class="profile-live__num"><b class="profile-live__big" data-live-venues></b><span class="profile-live__of"> / <span data-live-venue-total></span> ${t('profile.live.venues')}</span></span>
-    </p><p class="profile-live__note small">${t('profile.live.noteReal')}</p>
-    <div class="profile-live__bar" aria-hidden="true">
-      <span class="profile-live__fill" data-live-fill></span>
-      <span class="profile-live__mark" data-live-mark></span>
-    </div>
-    <p class="profile-live__diff"><span data-live-diff></span><span class="profile-live__legend" aria-hidden="true" data-live-legend></span></p>`;
-}
-
-/**
  * Build the whole editor.
  * @param {Profile} draft The draft the controls start from.
  * @returns {string} Markup for the overlay card.
@@ -274,7 +178,6 @@ function editorMarkup(draft) {
       <h2 class="title-l">${t('profile.title')}</h2>
       <button class="icon-btn icon-btn--soft" type="button" aria-label="${t('profile.closeNoSave')}" data-overlay-close>${raw(icon('close'))}</button>
     </div>
-    <div class="profile-live" role="status" aria-live="polite" aria-atomic="true" data-live></div>
     <div class="overlay__body profile-body">
       <h3 class="profile-title" id="profile-base-title">${t('profile.base')}</h3>
       <div class="profile-rows" role="radiogroup" aria-labelledby="profile-base-title">
@@ -308,57 +211,6 @@ function pop(node) {
 }
 
 /**
- * Write a number into the live panel and let it pop when it changed.
- * @param {HTMLElement | null} node The element that shows the number.
- * @param {number} value The number to show.
- * @returns {void}
- */
-function setNumber(node, value) {
-  if (!node) return;
-  /** @type {string} */
-  const text = String(value);
-  if (node.textContent === text) return;
-  /** @type {boolean} */
-  const first = node.textContent === '';
-  node.textContent = text;
-  if (!first) pop(node);
-}
-
-/**
- * Show the reach of the draft in the live panel, next to the reach of the saved profile.
- * @param {HTMLElement} panel The live panel element.
- * @param {Reach} now Reach of the draft.
- * @param {Reach} saved Reach of the saved profile.
- * @returns {void}
- */
-function paintLive(panel, now, saved) {
-  if (!now.venueTotal) {
-    mount(panel, html`<p class="profile-live__lead">${t('profile.live.noData')}</p>`);
-    return;
-  }
-  if (!qs('[data-live-venues]', panel)) mount(panel, liveMarkup());
-  /** @type {Difference} */
-  const difference = differenceOf(now, saved);
-  /** @type {Record<string, HTMLElement | null>} */
-  const parts = {
-    venueTotal: qs('[data-live-venue-total]', panel),
-    fill: qs('[data-live-fill]', panel),
-    mark: qs('[data-live-mark]', panel),
-    diff: qs('[data-live-diff]', panel),
-    legend: qs('[data-live-legend]', panel),
-  };
-  setNumber(qs('[data-live-venues]', panel), now.venues);
-  if (parts.venueTotal) parts.venueTotal.textContent = String(now.venueTotal);
-  if (parts.fill) parts.fill.style.width = `${((100 * now.venues) / now.venueTotal).toFixed(2)}%`;
-  if (parts.mark) parts.mark.style.left = `${((100 * saved.venues) / now.venueTotal).toFixed(2)}%`;
-  if (parts.diff) {
-    parts.diff.textContent = difference.text;
-    parts.diff.dataset.tone = difference.tone;
-  }
-  if (parts.legend) parts.legend.textContent = now.venues === saved.venues ? '' : t('profile.live.legend');
-}
-
-/**
  * Fill the overlay card with the profile editor.
  * @param {HTMLElement} card The overlay card to fill.
  * @param {Record<string, unknown>} params Not used: the editor always starts from the saved profile.
@@ -371,23 +223,18 @@ function profileOverlay(card, params, close) {
   let draft = copyProfile(savedProfile());
   /** @type {boolean} */
   let done = false;
-  /** @type {Reach} */
-  const saved = reachOf(savedProfile());
   card.classList.add('profile-sheet');
   mount(card, editorMarkup(draft));
-  /** @type {HTMLElement | null} */
-  const panel = qs('[data-live]', card);
   /** @type {HTMLElement | null} */
   const count = qs('[data-avoid-count]', card);
 
   /**
-   * Bring the live panel and the avoid counter in line with the draft.
+   * Bring the avoid counter in line with the draft.
    * @returns {void}
    */
   function refresh() {
     /** @type {number} */
     const chosen = AVOID_OPTIONS.filter((option) => draft.avoid.includes(option.code) && !coveredByBase(draft.base, option.code)).length;
-    if (panel) paintLive(panel, reachOf(draft), saved);
     if (count) count.textContent = chosen ? tn('profile.chosen', chosen) : t('profile.chosenNone');
   }
 
@@ -407,12 +254,10 @@ function profileOverlay(card, params, close) {
   });
   on(card, 'click', '[data-profile-card]', () => openOverlay('card', { profile: copyProfile(draft) }));
   on(card, 'click', '[data-profile-save]', () => {
-    /** @type {Reach} */
-    const reach = reachOf(draft);
     done = true;
-    set({ profile: copyProfile(draft) });
+    set({ profile: copyProfile(draft), dietAsked: true });
     close();
-    toast(reach.venueTotal ? t('profile.savedReal', { n: reach.venues, total: reach.venueTotal }) : t('profile.saved'));
+    toast(t('profile.saved'));
   });
   refresh();
   /**
@@ -426,105 +271,51 @@ function profileOverlay(card, params, close) {
 }
 
 /**
- * Split a note into sentences and keep each French colon on the line of the word before it.
- * @param {string} note The note written by profileFrench() or profileEnglish().
- * @returns {string[]} One entry per sentence, for display only.
+ * Split a note into sentences, for display only; French keeps a no-break space before : ; ? !.
+ * @param {string} note The note written by cardNote().
+ * @returns {string[]} One entry per sentence.
  */
 function sentencesOf(note) {
   return note
-    .replace(/\.\s+/g, '.\n')
+    .replace(/([.\u3002])\s*/g, '$1\n')
     .split('\n')
     .filter(Boolean)
     .map((sentence) => sentence.replace(/ ([:;!?])/g, '\u00a0$1'));
 }
 
 /**
- * Build one language block of the ordering card.
- * @param {'fr' | 'en'} lang Language of the note.
- * @param {string} name Name of the language as staff would read it, such as "Français".
- * @param {string} note The note itself.
- * @returns {string} Markup of the block.
- */
-function noteMarkup(lang, name, note) {
-  return html`
-    <div class="dietcard-note dietcard-note--${lang}" lang="${lang}" data-card-note="${lang}">
-      <p class="dietcard-note__lang dietcard-only-small">${name}</p>
-      <p class="dietcard-note__text" data-card-text>${sentencesOf(note).map((sentence) => raw(html`<span class="dietcard-note__line">${sentence} </span>`))}</p>
-    </div>`;
-}
-
-/**
- * Build the ordering card.
- * @param {Profile} profile The profile the card explains.
- * @param {{fr: string, en: string}} notes The French and English notes, exactly as they will be copied.
+ * Build the diet card: full screen, the note in one language at a time with a FR / EN / 中文 switch.
  * @param {boolean} unsaved Whether the profile is a draft that differs from the saved one.
- * @returns {string} Markup for the overlay card.
+ * @returns {string} Markup for the overlay card; the note itself is filled by paintCard().
  */
-function cardMarkup(profile, notes, unsaved) {
+function cardMarkup(unsaved) {
   return html`
     <div class="overlay__head dietcard-head">
-      <h2 class="title-l dietcard-title">${t('dock.card')}</h2>
-      <button class="btn dietcard-only-big" type="button" data-card-small>${raw(icon('back', { size: 16 }))}${t('card.small')}</button>
-      <div class="seg dietcard-lang dietcard-only-big" role="group" aria-label="${t('card.bigLang')}">
-        <button type="button" lang="fr" aria-pressed="true" data-card-lang="fr">Français</button>
-        <button type="button" lang="en" aria-pressed="false" data-card-lang="en">English</button>
+      <h2 class="sr-only">${t('dock.card')}</h2>
+      <div class="seg dietcard-lang" role="group" aria-label="${t('card.bigLang')}">
+        ${CARD_LANGS.map((lang) => html`<button type="button" lang="${lang}" aria-pressed="false" data-card-lang="${lang}">${CARD_TABS[lang]}</button>`)}
       </div>
       <button class="icon-btn icon-btn--soft" type="button" aria-label="${t('a11y.close')}" data-overlay-close>${raw(icon('close'))}</button>
     </div>
     <div class="overlay__body dietcard-body">
-      <p class="muted dietcard-only-small dietcard-lead">${t('card.lead')}</p>
-      ${unsaved ? raw(html`<p class="dietcard-draft dietcard-only-small">${t('card.draft')}</p>`) : ''}
-      ${raw(noteMarkup('fr', 'Français', notes.fr))}
-      ${raw(noteMarkup('en', 'English', notes.en))}
-      <p class="dietcard-zh dietcard-only-small"><span class="dietcard-zh__label">${t('card.says')}</span>${profileLine(profile)}</p>
-    </div>
-    <div class="overlay__foot dietcard-foot dietcard-only-small">
-      <button class="btn" type="button" data-card-copy>${t('card.copy')}</button>
-      <button class="btn btn--primary" type="button" aria-pressed="false" data-card-big>${t('card.big')}</button>
+      <div class="dietcard-note" data-card-note><p class="dietcard-note__text" data-card-text></p></div>
+      ${unsaved ? html`<p class="dietcard-draft">${t('card.draft')}</p>` : ''}
     </div>`;
 }
 
-/**
- * Write a text to the clipboard. Call it directly inside a click handler.
- * @param {string} text The text to copy.
- * @returns {Promise<boolean>} Resolves to true when the browser accepted the text, false when it refused.
- */
-function copyText(text) {
-  try {
-    return navigator.clipboard.writeText(text).then(() => true, () => false);
-  } catch {
-    return Promise.resolve(false);
-  }
-}
+/** The short names on the language switch of the card. @type {Record<CardLang, string>} */
+const CARD_TABS = { fr: 'FR', en: 'EN', zh: '中文' };
 
 /**
- * Select the text from the start of one element to the end of another so that the user can copy it by hand.
- * @param {HTMLElement | null} first The element where the selection starts.
- * @param {HTMLElement | null} last The element where the selection ends.
- * @returns {void}
- */
-function selectText(first, last) {
-  /** @type {Selection | null} */
-  const selection = window.getSelection();
-  if (!first || !last || !selection) return;
-  /** @type {Range} */
-  const range = document.createRange();
-  range.setStartBefore(first);
-  range.setEndAfter(last);
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-
-/**
- * Find the largest type size at which the enlarged note fits its screen without scrolling.
- * @param {HTMLElement} card The overlay card in enlarged mode.
+ * Find the largest type size at which the note fits its screen without scrolling.
+ * @param {HTMLElement} card The overlay card.
  * @returns {void}
  */
 function fitNote(card) {
   /** @type {HTMLElement | null} */
   const body = qs('.dietcard-body', card);
   /** @type {HTMLElement | null} */
-  const text = qs('.dietcard-note:not([hidden]) [data-card-text]', card);
+  const text = qs('[data-card-text]', card);
   if (!body || !text) return;
   /** @type {number} */
   let low = BIG_TYPE.min;
@@ -541,85 +332,143 @@ function fitNote(card) {
 }
 
 /**
- * Fill the overlay card with the ordering card.
+ * Ask the screen to stay on while the card is shown (the staff may read it for a while); nothing happens where the
+ * browser has no screen wake lock.
+ * @returns {Promise<{release: () => Promise<void>} | null>} The lock, or null.
+ */
+async function holdScreen() {
+  /** @type {{request?: (type: string) => Promise<{release: () => Promise<void>}>} | undefined} */
+  const wake = typeof navigator !== 'undefined' ? /** @type {any} */ (navigator).wakeLock : undefined;
+  if (!wake || typeof wake.request !== 'function') return null;
+  try {
+    return await wake.request('screen');
+  } catch (error) {
+    return null;
+  }
+}
+
+/**
+ * Fill the overlay card with the diet card: full screen at once, in French first (the language of the staff in
+ * Paris), switchable to English or Chinese. The screen is kept on while it is open.
  * @param {HTMLElement} card The overlay card to fill.
  * @param {Record<string, unknown>} params `profile`: the profile to explain; the saved profile by default.
  * @param {() => void} close Closes the overlay (not used here: the shared close button does it).
- * @returns {{label: string, onClose: () => void}} Dialog label and the cleanup callback.
+ * @returns {{label: string, variant: 'full', onClose: () => void}} Dialog label, shape and the cleanup callback.
  */
 function cardOverlay(card, params, close) {
   /** @type {Profile} */
   const profile = params.profile ? cleanProfile(params.profile) : copyProfile(null);
-  /** @type {{fr: string, en: string}} */
-  const notes = { fr: `${profileFrench(profile)} ${FR_CLOSE}`, en: `${profileEnglish(profile)} ${EN_CLOSE}` };
-  /** @type {boolean} */
-  let big = false;
-  /** @type {'fr' | 'en'} */
+  /** @type {CardLang} */
   let lang = 'fr';
-  card.classList.add('dietcard');
-  mount(card, cardMarkup(profile, notes, !sameProfile(profile, savedProfile())));
-  /** @type {HTMLElement | null} */
-  const bigButton = qs('[data-card-big]', card);
-  /** @type {HTMLElement | null} */
-  const smallButton = qs('[data-card-small]', card);
+  /** @type {boolean} */
+  let open = true;
+  /** @type {{release: () => Promise<void>} | null} */
+  let lock = null;
+  card.classList.add('dietcard', 'dietcard--big');
+  mount(card, cardMarkup(!sameProfile(profile, savedProfile())));
 
   /**
-   * Show both notes in the normal card, or only the chosen language in the enlarged view.
+   * Show the note in the chosen language and fit its type to the screen.
    * @returns {void}
    */
-  function paintNotes() {
-    for (const note of qsa('[data-card-note]', card)) note.hidden = big && note.dataset.cardNote !== lang;
-    for (const button of qsa('[data-card-lang]', card)) button.setAttribute('aria-pressed', String(button.dataset.cardLang === lang));
-    if (big) fitNote(card);
-    else card.style.removeProperty('--dietcard-fit');
-  }
-
-  /**
-   * Switch between the normal card and the full-screen, very large type view.
-   * @param {boolean} next True for the enlarged view.
-   * @returns {void}
-   */
-  function setBig(next) {
-    big = next;
-    card.classList.toggle('dietcard--big', big);
-    guardTaps();
-    if (bigButton) bigButton.setAttribute('aria-pressed', String(big));
-    paintNotes();
+  function paintCard() {
     /** @type {HTMLElement | null} */
-    const target = big ? smallButton : bigButton;
-    if (target) target.focus({ preventScroll: true });
+    const note = qs('[data-card-note]', card);
+    /** @type {HTMLElement | null} */
+    const text = qs('[data-card-text]', card);
+    if (note) {
+      note.setAttribute('lang', lang);
+      note.setAttribute('aria-label', cardLangName(lang));
+    }
+    if (text) mount(text, html`${sentencesOf(cardNote(profile, lang)).map((sentence) => html`<span class="dietcard-note__line">${sentence} </span>`)}`);
+    for (const button of qsa('[data-card-lang]', card)) button.setAttribute('aria-pressed', String(button.dataset.cardLang === lang));
+    fitNote(card);
   }
 
   /** @type {ResizeObserver | null} */
-  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
-    if (big) fitNote(card);
-  }) : null;
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => fitNote(card)) : null;
   if (observer) observer.observe(card);
-  on(card, 'click', '[data-card-big]', () => setBig(true));
-  on(card, 'click', '[data-card-small]', () => setBig(false));
   on(card, 'click', '[data-card-lang]', (_event, target) => {
-    lang = target.dataset.cardLang === 'en' ? 'en' : 'fr';
-    paintNotes();
+    lang = /** @type {CardLang} */ (CARD_LANGS.includes(/** @type {CardLang} */ (target.dataset.cardLang)) ? target.dataset.cardLang : 'fr');
+    paintCard();
   });
-  on(card, 'click', '[data-card-copy]', () => {
-    copyText(`${notes.fr}\n\n${notes.en}`).then((copied) => {
-      if (copied) {
-        toast(t('card.copied'));
-        return;
-      }
-      selectText(qs('[data-card-note="fr"] [data-card-text]', card), qs('[data-card-note="en"] [data-card-text]', card));
-      toast(t('card.copyFailed'));
-    });
+  holdScreen().then((got) => {
+    if (open) lock = got;
+    else if (got) got.release().catch(() => {});
   });
+  guardTaps();
+  requestAnimationFrame(paintCard);
+  paintCard();
   /**
-   * Stop watching the card's size when it closes.
+   * Stop watching the card's size and let the screen sleep again when the card closes.
    * @type {() => void}
    */
   const onClose = () => {
+    open = false;
     if (observer) observer.disconnect();
+    if (lock) lock.release().catch(() => {});
+    lock = null;
   };
-  return { label: t('dock.card'), onClose };
+  return { label: t('dock.card'), variant: 'full', onClose };
 }
+
+/**
+ * Fill the overlay card with the first-visit sheet: four base diets and two toggles (不吃五辛, 不喝酒), a save button
+ * and 跳过. Either way the sheet is not shown again; the diet stays editable in 我的.
+ * @param {HTMLElement} card The overlay card to fill.
+ * @param {Record<string, unknown>} _params Not used.
+ * @param {() => void} close Closes the overlay.
+ * @returns {{label: string, variant: 'sheet', onClose: () => void}} Dialog label, shape and the callback that marks the
+ *   question as asked.
+ */
+function askOverlay(card, _params, close) {
+  /** @type {Profile} */
+  const draft = copyProfile(savedProfile());
+  card.classList.add('profile-sheet', 'profile-ask');
+  mount(card, html`
+    <div class="overlay__head">
+      <h2 class="title-l">${t('ask.title')}</h2>
+    </div>
+    <div class="overlay__body profile-body">
+      <div class="profile-rows" role="radiogroup" aria-label="${t('profile.base')}">
+        ${ASK_BASES.map((code) => raw(baseMarkup(code, BASE[code], draft.base === code)))}
+      </div>
+      <div class="profile-pills" role="group" aria-label="${t('profile.avoid')}">
+        ${ASK_AVOIDS.map((code) => html`<button class="profile-pill" type="button" aria-pressed="${String(draft.avoid.includes(code))}" data-code="${code}"><span class="profile-pill__check" aria-hidden="true">${raw(icon('check', { size: 14 }))}</span><span class="profile-pill__label">${t(`ask.${code}`)}</span></button>`)}
+      </div>
+    </div>
+    <div class="overlay__foot profile-foot">
+      <button class="btn" type="button" data-ask-skip>${t('ask.skip')}</button>
+      <button class="btn btn--primary" type="button" data-ask-save>${t('profile.save')}</button>
+    </div>`);
+  on(card, 'change', '.profile-row__input', (_event, target) => {
+    draft.base = /** @type {HTMLInputElement} */ (target).value;
+  });
+  on(card, 'click', '.profile-pill', (_event, target) => {
+    draft.avoid = toggleAvoid(draft.avoid, target.dataset.code || '');
+    target.setAttribute('aria-pressed', String(draft.avoid.includes(target.dataset.code || '')));
+  });
+  on(card, 'click', '[data-ask-skip]', () => close());
+  on(card, 'click', '[data-ask-save]', () => {
+    set({ profile: copyProfile(draft) });
+    close();
+    toast(t('profile.saved'));
+  });
+  /**
+   * Mark the question as asked, whichever way the sheet closes (save, 跳过, Esc, Back).
+   * @type {() => void}
+   */
+  const onClose = () => {
+    if (!state.dietAsked) set({ dietAsked: true });
+  };
+  return { label: t('ask.title'), variant: 'sheet', onClose };
+}
+
+/** The base diets the first-visit sheet offers. @type {string[]} */
+const ASK_BASES = ['vegan', 'lacto', 'ovo-lacto', 'flex'];
+
+/** The two things to avoid the first-visit sheet offers. @type {string[]} */
+const ASK_AVOIDS = ['allium', 'alcohol'];
 
 /**
  * Register the profile editor and the ordering card, and clean a profile restored from broken storage.
@@ -629,4 +478,6 @@ export function init() {
   if (!isCleanProfile(state.profile)) set({ profile: cleanProfile(state.profile) });
   registerOverlay('profile', profileOverlay);
   registerOverlay('card', cardOverlay);
+  registerOverlay('ask-diet', askOverlay);
+  if (!state.dietAsked) openOverlay('ask-diet');
 }
