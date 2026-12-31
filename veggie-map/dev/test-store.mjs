@@ -140,7 +140,21 @@ function doneToday(row) {
 /** @type {number} */
 const firstDone = all.rows.findIndex(doneToday);
 check('default sort puts every place closed for the rest of today last', firstDone < 0 || all.rows.slice(firstDone).every(doneToday), true);
-check('default sort is by distance bands within each part', all.rows.every((row, index) => index === 0 || doneToday(all.rows[index - 1]) !== doneToday(row) || Math.floor(all.rows[index - 1].distance.meters / store.NEAR_BAND) <= Math.floor(row.distance.meters / store.NEAR_BAND)), true);
+/**
+ * Tell whether a row is a vegan or vegetarian place within the distance where those lead the list.
+ * @param {import('../js/store.js').VenueRow} row A result row.
+ * @returns {boolean} True for a vegetarian place near enough to come first.
+ */
+function vegFirst(row) {
+  return (row.venue.kind === 'vegan' || row.venue.kind === 'vegetarian') && row.distance.meters <= store.VEG_FIRST_METERS;
+}
+/** @type {import('../js/store.js').VenueRow[]} */
+const openRows = all.rows.filter((row) => !doneToday(row));
+/** @type {number} */
+const firstOther = openRows.findIndex((row) => !vegFirst(row));
+check('nearby vegan and vegetarian places come before every other open place', firstOther < 0 || openRows.slice(firstOther).every((row) => !vegFirst(row)), true);
+check('nearby vegetarian places lead, then other places are sorted by distance bands', openRows.length > 0 && openRows.some(vegFirst), true);
+check('default sort is by distance bands within each part', all.rows.every((row, index) => index === 0 || doneToday(all.rows[index - 1]) !== doneToday(row) || vegFirst(all.rows[index - 1]) !== vegFirst(row) || Math.floor(all.rows[index - 1].distance.meters / store.NEAR_BAND) <= Math.floor(row.distance.meters / store.NEAR_BAND)), true);
 check('只看我能吃 is on by default', store.state.mine, true);
 check('the default profile is plain 蛋奶素, not a sample person\u2019s', store.state.profile, { base: 'ovo-lacto', avoid: [] });
 check('with 只看我能吃 on no listed venue is marked unfit', all.listed.every((row) => row.fit.level !== 'no'), true);

@@ -1635,15 +1635,31 @@ export function passesFilters(venue, query = state.query, filters = state.filter
  * every place that is open or still opens today, so the top of the list is somewhere the user can still go. Within
  * the same band of NEAR_BAND metres, vegan and vegetarian places come before places with options (kindRank): a vegan
  * place 350 m away is listed before a burger place with a salad 300 m away. Bands keep the order consistent.
+ * Vegetarian places first (the owner's choice): every vegan or vegetarian place within VEG_FIRST_METERS (about a
+ * 20-minute walk) comes before every place with options, nearest first; past that distance the banded order applies,
+ * so where no vegetarian place is near (some suburbs) the nearest places with options still lead the list.
  * @param {VenueRow} a One row.
  * @param {VenueRow} b The other row.
  * @returns {number} Negative when a comes first.
  */
 function byDistance(a, b) {
   return Number(closedForToday(a.venue)) - Number(closedForToday(b.venue))
+    || Number(!vegNear(a)) - Number(!vegNear(b))
     || Math.floor(a.distance.meters / NEAR_BAND) - Math.floor(b.distance.meters / NEAR_BAND)
     || kindRank(a.venue) - kindRank(b.venue)
     || a.distance.meters - b.distance.meters;
+}
+
+/** @type {number} The distance within which vegan and vegetarian places lead the list (about a 20-minute walk). */
+export const VEG_FIRST_METERS = 1600;
+
+/**
+ * Tell whether a row is a vegan or vegetarian place within VEG_FIRST_METERS.
+ * @param {VenueRow} row The row of a venue.
+ * @returns {boolean} True when it leads the list.
+ */
+function vegNear(row) {
+  return kindRank(row.venue) === 0 && row.distance.meters <= VEG_FIRST_METERS;
 }
 
 /**
