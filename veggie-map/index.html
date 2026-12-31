@@ -71,6 +71,7 @@ markSavedLang();
 <link rel="stylesheet" href="css/profile.css">
 <link rel="stylesheet" href="css/me.css">
 <link rel="stylesheet" href="css/places.css">
+<link rel="stylesheet" href="css/planner.css">
 </head>
 <body>
 <a class="skip" href="#panel" data-i18n="a11y.skip">跳到主要内容</a>
@@ -83,6 +84,7 @@ markSavedLang();
       <div class="panel__body" id="panel-body">
         <section class="view" id="view-list" data-view="list" aria-label="结果列表" data-i18n-attr="aria-label:a11y.results"><p class="boot-note" data-boot-note data-i18n="boot.loading">正在载入店铺数据……</p></section>
         <section class="view" id="view-venue" data-view="venue" aria-label="餐厅详情" data-i18n-attr="aria-label:a11y.venue" hidden></section>
+        <section class="view" id="view-plan" data-view="plan" aria-label="吃饭规划" data-i18n-attr="aria-label:planner.title" hidden></section>
         <section class="view" id="view-me" data-view="me" aria-label="我的" data-i18n-attr="aria-label:tab.me" hidden></section>
       </div>
     </main>
@@ -90,6 +92,7 @@ markSavedLang();
   <div class="stage">
     <div class="map" id="map"></div>
     <div class="map-tools" id="map-tools"></div>
+    <div class="plan-entry" id="plan-entry"></div>
     <p class="scope" id="scope"></p>
   </div>
   <div id="overlays"></div>

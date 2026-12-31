@@ -151,7 +151,9 @@ const ALLOWED = {
 const FILES = ['index.html', 'js/shell.js', 'js/labels.js', 'js/dom.js', 'js/frame.js', 'js/i18n.js', 'js/ui/filters.js', 'js/ui/list.js', 'js/ui/me.js', 'js/ui/profile.js', 'js/ui/trust.js', 'js/ui/fresh.js',
   'js/store.js', 'js/map.js', 'js/map-hop.js', 'js/nav.js', 'js/walk-steps.js', 'js/voice-guide.js', 'js/ui/venue.js', 'js/ui/venue-real.js',
   'js/ui/venue-nav.js', 'js/trust.js', 'js/avatars.js', 'js/osm-hours.js', 'js/holidays.js', 'js/site-facts.js', 'js/main.js',
-  'js/reports.js', 'js/overrides.js', 'js/ui/report-view.js', 'js/ui/reports.js', 'js/ui/owner-view.js', 'js/ui/owner.js', 'js/pin-labels.js', 'js/pin-badges.js', 'js/places.js', 'js/map-places.js', 'js/ui/places.js'];
+  'js/reports.js', 'js/overrides.js', 'js/ui/report-view.js', 'js/ui/reports.js', 'js/ui/owner-view.js', 'js/ui/owner.js', 'js/pin-labels.js', 'js/pin-badges.js', 'js/places.js', 'js/map-places.js', 'js/ui/places.js',
+  'js/map-plans.js', 'js/ui/plan-entry.js', 'js/ui/plan-sheet.js', 'js/ui/plan-card.js', 'js/planner/plan-text.js', 'js/planner/homes.js', 'js/planner/context.js',
+  'js/planner/planner.js', 'js/planner/facts.js', 'js/planner/leave-by.js', 'js/planner/service-day.js', 'js/planner/score.js', 'js/planner/relax.js', 'js/planner/routing.js'];
 
 /**
  * Drop the comments of a JavaScript file, keeping the line count.

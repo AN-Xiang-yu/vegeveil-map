@@ -210,7 +210,7 @@ export const data = {
  *   sort: 'distance' | 'fit' | 'name', profile: Profile, saved: string[], sheet: 'peek' | 'half' | 'full',
  *   mapView: {lng: number, lat: number, zoom: number} | null, look: string, walkNet: boolean,
  *   myChecks: Record<string, VenueCheck>, myFeedback: FeedbackNote[], lang: 'zh' | 'fr' | 'en', here: number,
- *   dietAsked: boolean, places: number}}
+ *   dietAsked: boolean, places: number, planner: boolean, planGo: string | null}}
  *   walkNet turns true once the street network for walking routes has loaded (not saved); here counts the changes
  *   of data.here, so screens can follow a new position (not saved: the position is never kept on the device);
  *   myChecks and myFeedback are the user's answers to the community check and feedback notes, kept on this device
@@ -239,6 +239,10 @@ export const state = {
   places: 0,
   /* true once the first-visit question about the diet was answered or skipped (js/ui/profile.js) */
   dietAsked: false,
+  /* true while the meal planner (js/ui/plan-sheet.js) is open on the map tab; never saved */
+  planner: false,
+  /* the venue of the plan in focus, for the dock's 出发 key while plans show; never saved */
+  planGo: null,
 };
 
 /**

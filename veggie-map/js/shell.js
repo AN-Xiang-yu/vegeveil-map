@@ -337,7 +337,8 @@ function showMissing(root) {
  */
 function wantedView() {
   if (state.tab !== 'map') return state.tab;
-  return state.selectedId ? 'venue' : 'list';
+  if (state.selectedId) return 'venue';
+  return state.planner ? 'plan' : 'list';
 }
 
 /**
@@ -1094,11 +1095,13 @@ export function closeOverlay(entry) {
 function pushOverlayEntry() {
   /** @type {number} */
   const depth = stack.length;
-  /** @type {{vmOverlay?: number} | null} */
+  /** @type {{vmOverlay?: number, vmPlanner?: boolean} | null} */
   const current = window.history.state;
+  /** @type {{vmOverlay: number, vmPlanner?: boolean}} */
+  const entry = state.planner ? { vmOverlay: depth, vmPlanner: true } : { vmOverlay: depth };
   try {
-    if (current && current.vmOverlay === depth) window.history.replaceState({ vmOverlay: depth }, '', window.location.href);
-    else window.history.pushState({ vmOverlay: depth }, '', window.location.href);
+    if (current && current.vmOverlay === depth) window.history.replaceState(entry, '', window.location.href);
+    else window.history.pushState(entry, '', window.location.href);
   } catch (error) {
     /* the history cannot be used in this frame; Esc and the close buttons still work */
   }
@@ -1138,11 +1141,51 @@ function onPopState() {
     ownBacks -= 1;
     return;
   }
-  /** @type {{vmOverlay?: number} | null} */
+  /** @type {{vmOverlay?: number, vmPlanner?: boolean} | null} */
   const current = window.history.state;
   /** @type {number} */
   const depth = current && typeof current.vmOverlay === 'number' ? current.vmOverlay : 0;
-  while (stack.length > depth) closeOverlay(stack[stack.length - 1]);
+  if (stack.length > depth) {
+    while (stack.length > depth) closeOverlay(stack[stack.length - 1]);
+    return;
+  }
+  /* Back with no dialog open leaves the planner layer (and only it) when its entry is gone */
+  if (state.planner && !(current && current.vmPlanner) && !state.selectedId) set({ planner: false, planGo: null });
+}
+
+/**
+ * Open the meal planner's layer on the map tab, with its own history entry so the phone's Back closes it alone.
+ * @returns {void}
+ */
+export function openPlanner() {
+  if (!state.planner) {
+    try {
+      window.history.pushState({ vmPlanner: true }, '', window.location.href);
+    } catch (error) {
+      /* the history cannot be used in this frame; Esc and the close button still work */
+    }
+  }
+  set({ tab: 'map', selectedId: null, planner: true });
+  if (!isDesktop() && state.sheet === 'peek') setSheet('half');
+}
+
+/**
+ * Close the meal planner's layer (its close button, Esc), dropping its history entry.
+ * @returns {void}
+ */
+export function closePlanner() {
+  if (!state.planner) return;
+  /** @type {{vmPlanner?: boolean, vmOverlay?: number} | null} */
+  const current = window.history.state;
+  set({ planner: false, planGo: null });
+  if (current && current.vmPlanner && !current.vmOverlay) {
+    ownBacks += 1;
+    try {
+      window.history.back();
+    } catch (error) {
+      ownBacks -= 1;
+    }
+  }
 }
 
 /**
@@ -1188,6 +1231,12 @@ function overlayKeys(event) {
  */
 function viewKeys(event) {
   if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || stack.length) return;
+  if (state.tab === 'map' && !state.selectedId && state.planner) {
+    /* Esc closes the planner layer only, from anywhere on the page, its text field included */
+    event.preventDefault();
+    closePlanner();
+    return;
+  }
   if (state.tab !== 'map' || !state.selectedId) return;
   /** @type {EventTarget | null} */
   const target = event.target;
@@ -1339,7 +1388,8 @@ function initDock() {
   on(dock, 'click', '.dock__tab', (_event, target) => pickTab(/** @type {'map' | 'me'} */ (target.dataset.tab)));
   on(dock, 'click', '#diet-card-key', (_event, key) => {
     key.focus({ preventScroll: true }); /* a browser that does not focus a clicked button still gets the focus back here */
-    if (key.dataset.mode === 'go') goVenue();
+    if (key.dataset.mode === 'go' && planKey()) document.dispatchEvent(new CustomEvent('vm:plan-go', { detail: { id: state.planGo } }));
+    else if (key.dataset.mode === 'go') goVenue();
     else openOverlay('card');
   });
   syncKey();
@@ -1357,8 +1407,18 @@ function keyVenue() {
 }
 
 /**
- * Make the centre key fit what is on screen: 出发 with a walking figure while a real venue's page is open, 忌口卡
- * otherwise. Both faces are drawn; css/app.css crossfades between them. The spoken name follows.
+ * Name the venue of the plan in focus while the planner's plans show on the map tab (js/ui/plan-sheet.js sets
+ * state.planGo); the centre key then reads 出发 for that plan.
+ * @returns {import('./store.js').Venue | null} The venue, or null.
+ */
+function planKey() {
+  if (state.tab !== 'map' || state.selectedId || !state.planner || !state.planGo) return null;
+  return venueOf(state.planGo);
+}
+
+/**
+ * Make the centre key fit what is on screen: 出发 with a walking figure while a real venue's page is open or a plan
+ * is in focus, 忌口卡 otherwise. Both faces are drawn; css/app.css crossfades between them. The spoken name follows.
  * @returns {void}
  */
 function syncKey() {
@@ -1366,11 +1426,15 @@ function syncKey() {
   const key = qs('#diet-card-key');
   if (!key) return;
   /** @type {import('./store.js').Venue | null} */
-  const venue = keyVenue();
+  const planned = planKey();
+  /** @type {import('./store.js').Venue | null} */
+  const venue = planned || keyVenue();
   /** @type {'go' | 'card'} */
   const mode = venue ? 'go' : 'card';
   key.dataset.mode = mode;
-  key.setAttribute('aria-label', venue ? t('dock.goLabel', { name: venue.name || t('map.unnamed') }) : CARD_KEY_LABEL);
+  /** @type {string} */
+  const planLetter = planned ? String(document.body.dataset.planFocus || '') : '';
+  key.setAttribute('aria-label', planned ? t('planner.dockGo', { key: planLetter, name: planned.name || t('map.unnamed') }) : venue ? t('dock.goLabel', { name: venue.name || t('map.unnamed') }) : CARD_KEY_LABEL);
   /** @type {HTMLElement | null} */
   const card = qs('.dock__face--card', key);
   /** @type {HTMLElement | null} */
@@ -1631,6 +1695,10 @@ export function initShell() {
   window.addEventListener('click', watchTap, true);
   window.addEventListener('dblclick', watchTap, true);
   subscribe((keys) => {
+    if (keys.has('planner') || keys.has('planGo')) {
+      syncView();
+      syncKey();
+    }
     if (keys.has('tab') || keys.has('selectedId')) {
       clearToast();
       syncView();

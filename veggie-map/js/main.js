@@ -20,6 +20,9 @@ const MODULES = [
   './ui/owner.js',
   './ui/profile.js',
   './ui/me.js',
+  './map-plans.js',
+  './ui/plan-entry.js',
+  './ui/plan-sheet.js',
 ];
 
 /**
