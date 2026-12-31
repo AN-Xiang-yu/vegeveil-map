@@ -148,6 +148,12 @@ const layoutListeners = new Set();
 let currentView = 'list';
 /** @type {number} */
 let toastTimer = 0;
+/** When the toast on screen was shown (performance.now()), so a move made by the same tap does not clear it. @type {number} */
+let toastShownAt = 0;
+/** How long a toast stays: short, one line read at a glance (ms). @type {number} */
+const TOAST_MS = 2400;
+/** A toast younger than this survives a move to another screen: it reports the tap that made the move (ms). @type {number} */
+const TOAST_KEEP_MS = 400;
 /** @type {boolean} */
 let booted = false;
 /** @type {boolean} */
@@ -691,8 +697,21 @@ export function toast(message) {
   if (!node) return;
   node.textContent = node.textContent === message ? `${message}\u200b` : message;
   node.classList.add('is-on');
+  toastShownAt = performance.now();
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => node.classList.remove('is-on'), 2600);
+  toastTimer = window.setTimeout(() => node.classList.remove('is-on'), TOAST_MS);
+}
+
+/**
+ * Take the toast away when the user moves to another screen or venue, unless it was shown by the same tap.
+ * @returns {void}
+ */
+function clearToast() {
+  /** @type {HTMLElement | null} */
+  const node = qs('#toast');
+  if (!node || !node.classList.contains('is-on') || performance.now() - toastShownAt < TOAST_KEEP_MS) return;
+  window.clearTimeout(toastTimer);
+  node.classList.remove('is-on');
 }
 
 /**
@@ -1351,6 +1370,7 @@ export function initShell() {
   window.addEventListener('dblclick', watchTap, true);
   subscribe((keys) => {
     if (keys.has('tab') || keys.has('selectedId')) {
+      clearToast();
       syncView();
       writeRoute(false);
       if (keys.has('tab') && state.tab === 'map') setSheet(state.sheet);

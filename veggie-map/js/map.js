@@ -642,6 +642,12 @@ let passQueued = false;
 let cameraQueued = false;
 /** What the next camera check should do for the selected venue. @type {'none' | 'layout' | 'select'} */
 let revealMode = 'none';
+/**
+ * The venue chosen while the sheet covered the map (a phone, sheet at full height): its camera move waits until the
+ * sheet is lowered, since fitting it into the sliver of map above a full sheet zoomed out to department level.
+ * @type {string | null}
+ */
+let revealLaterId = null;
 /** The venue the camera is currently travelling to, if any. @type {string | null} */
 let revealingId = null;
 /**
@@ -3492,8 +3498,15 @@ function requestCamera(mode) {
     measureChrome();
     applyLimits();
     if (state.selectedId) {
-      reveal(why === 'select');
-      if (why === 'select') startFrameCheck(state.selectedId);
+      if (sheetCoversMap()) {
+        if (why === 'select') revealLaterId = state.selectedId;
+      } else {
+        /** @type {boolean} */
+        const closer = why === 'select' || revealLaterId === state.selectedId;
+        revealLaterId = null;
+        reveal(closer);
+        if (closer) startFrameCheck(state.selectedId);
+      }
     } else if (homing) {
       /** @type {View} */
       const home = startView ? cameraAt(startView.lng, startView.lat, startView.zoom, lookLean(), 0) : homeView();
@@ -3505,6 +3518,14 @@ function requestCamera(mode) {
     }
     requestPass();
   });
+}
+
+/**
+ * Tell whether the sheet covers the map: on a phone, at full height.
+ * @returns {boolean} True when there is no usable map to frame a venue in.
+ */
+function sheetCoversMap() {
+  return !isDesktop() && state.sheet === 'full';
 }
 
 /**

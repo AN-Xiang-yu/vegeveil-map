@@ -396,7 +396,7 @@ function hoursMarkup(venue) {
     body = html`<table class="venue-week"><caption class="sr-only">${t('real.hours.caption')}</caption><tbody>${rows.map((row) => {
       /** @type {boolean} */
       const now = row.from <= today && today <= row.to;
-      return html`<tr${now ? raw(' class="is-today"') : ''}><th scope="row">${row.days}${now ? html`<span class="venue-week__today">${t('day.today')}</span>` : ''}</th><td>${row.note ? html`<span class="venue-week__note">${row.note}</span>` : ''}${row.times}</td></tr>`;
+      return html`<tr${now ? raw(' class="is-today"') : ''}><th scope="row">${row.days}${now ? html`<span class="sr-only"> · </span><span class="venue-week__today">${t('day.today')}</span>` : ''}</th><td>${row.note ? html`<span class="venue-week__note">${row.note}</span>` : ''}${row.times}</td></tr>`;
     })}</tbody></table>${dated.length ? html`<p class="venue-fine">${t('real.hours.dated')}<span lang="en">${dated.join('; ')}</span></p>` : ''}`;
   } else if (facts.hoursRaw) {
     body = html`<p>${t('real.hours.raw')}</p><p class="venue-real__raw" lang="en">${facts.hoursRaw}</p>`;
