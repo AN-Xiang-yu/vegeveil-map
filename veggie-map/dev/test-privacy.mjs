@@ -72,7 +72,7 @@ clearHomes(store);
 check('清除本机数据 removes the homes', store.getItem(HOMES_KEY), null);
 writeHomes(clean, store);
 check('and nothing is saved again until the page loads again', store.getItem(HOMES_KEY), null);
-check('the app files the planner loads are its own, under data/', (await import('../js/planner/context.js')).GREEN_FILES.concat([(await import('../js/planner/context.js')).FEED_FILE, (await import('../js/planner/context.js')).COMMUNES_FILE]).every((file) => file.startsWith('data/')), true);
+check('the app files the planner loads are its own, under data/', [(await import('../js/planner/context.js')).FEED_FILE, (await import('../js/planner/context.js')).COMMUNES_FILE].every((file) => file.startsWith('data/')), true);
 check('the store clears the homes with the rest of the saved state', /clearHomes\(\)/.test(readFileSync(path.join(ROOT, 'js/store.js'), 'utf8')), true);
 
 // ---- Android ----

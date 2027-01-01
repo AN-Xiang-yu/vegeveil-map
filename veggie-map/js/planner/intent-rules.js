@@ -1,8 +1,8 @@
 /**
  * The planner's rule parser ("A16"): reads what someone typed or dictated, in Chinese, French or English, and fills
  * the intent the planner works from: the meal and its time, the area (an arrondissement, a commune of the inner ring,
- * a station, a park, near me), a walk limit, a cuisine, diet words (vegan, no 五辛, no alcohol), the number of people,
- * whether they go home after (and by when), a park after the meal, a budget, and requests the planner cannot serve
+ * a station, near me), a walk limit, a cuisine, diet words (vegan, no 五辛, no alcohol), the number of people,
+ * whether they go home after (and by when), a budget, and requests the planner cannot serve
  * (booking, a city outside Greater Paris). No model, no network: plain rules over the folded text. The words here are
  * what people type, whatever the interface language: they are data, not interface text.
  *
@@ -15,15 +15,15 @@ import { arrOfWord, foldWord, placeOfQuery } from '../search-words.js';
 /**
  * @typedef {'dinner' | 'lunch' | 'brunch' | 'any'} Meal
  * @typedef {import('./service-day.js').When} When
- * @typedef {{kind: 'arr', arr: number, label: string} | {kind: 'commune' | 'station' | 'park', name: string, lon: number,
+ * @typedef {{kind: 'arr', arr: number, label: string} | {kind: 'commune' | 'station', name: string, lon: number,
  *   lat: number, label: string} | {kind: 'near', label: string}} Area
  * @typedef {{base: '' | 'vegan' | 'ovo-lacto' | 'lacto' | 'ovo' | 'flex', noAlliums: boolean, noAlcohol: boolean}} DietWords
  * @typedef {{meal: Meal, when: When, area: Area, walkMinutes: number | null, cuisine: string, diet: DietWords,
- *   party: number, home: boolean, homeBy: number | null, twoHomes: boolean, park: boolean, budget: number | null,
+ *   party: number, home: boolean, homeBy: number | null, twoHomes: boolean, budget: number | null,
  *   booking: boolean, outside: string, ignored: boolean, guessed: string[]}} Intent
  * @typedef {{name: string, lon: number, lat: number}} NamedPoint
  * @typedef {{communes?: Map<string, import('../search-words.js').PlaceEntry>, stations?: NamedPoint[],
- *   parks?: NamedPoint[], clock?: number, year?: number}} ParseContext The names the parser can recognise and the Paris minute now
+ *   clock?: number, year?: number}} ParseContext The names the parser can recognise and the Paris minute now
  *   (for guessing the meal).
  * @typedef {{words: string[], strict: string[], loose: string[], name: RegExp | null, alliumRisk: boolean}} Cuisine
  *   A cuisine the parser knows: the folded words that call it, the cuisine tags of the open data that match it
@@ -281,20 +281,6 @@ function longestName(text, points, keys, min) {
 }
 
 /**
- * Give the folded forms of a park's name to look for: the whole name, and the name without its leading "Parc de",
- * "Jardin des", "Square du" and the like (people write "Buttes-Chaumont", "Bercy").
- * @param {string} name The park's name.
- * @returns {string[]} The forms.
- */
-export function parkKeys(name) {
-  /** @type {string} */
-  const whole = foldWord(name).replace(/[-']/g, ' ').replace(/\s+/g, ' ');
-  /** @type {string} */
-  const core = whole.replace(/^(parc|jardin|jardins|square|bois|promenade|coulee verte)\s+((de la|de l|des|du|de|d)\s+)?/, '');
-  return core !== whole ? [whole, core] : [whole];
-}
-
-/**
  * Give the folded forms of a station's name to look for.
  * @param {string} name The station's name.
  * @returns {string[]} The whole name with dashes as spaces, and as written.
@@ -386,18 +372,11 @@ export function parseIntent(raw, context = {}) {
       if (place && place.kind === 'commune') area = { kind: 'commune', name: place.entry.name, lon: place.entry.lon, lat: place.entry.lat, label: place.entry.name };
     }
   }
-  /** @type {NamedPoint | null} */
-  const park = context.parks ? longestName(text, context.parks, parkKeys, 5) : null;
   if (area.kind === 'near' && context.stations) {
     /** @type {NamedPoint | null} */
     const station = longestName(text, context.stations, stationKeys, 5);
-    /* a station named inside a park's name ("République" in "Parc de la République") is the station unless the
-       park's whole name is written */
-    if (station && !(park && foldWord(park.name).includes(foldWord(station.name)) && hasWord(text, foldWord(park.name)))) area = { kind: 'station', name: station.name, lon: station.lon, lat: station.lat, label: station.name };
+    if (station) area = { kind: 'station', name: station.name, lon: station.lon, lat: station.lat, label: station.name };
   }
-  /** @type {boolean} */
-  const parkWords = /公园|走走|散步|遛弯|逛逛|(?<![a-z])parc(?![a-z])|jardin|balade|promenade|(?<![a-z])park(?![a-z])|garden|stroll/.test(text);
-  if (area.kind === 'near' && park && !parkWords) area = { kind: 'park', name: park.name, lon: park.lon, lat: park.lat, label: park.name };
   if (area.kind === 'near') guessed.push('area');
 
   /* walk limit */
@@ -466,7 +445,6 @@ export function parseIntent(raw, context = {}) {
     home,
     homeBy: homeTime ? homeTime.minutes : null,
     twoHomes,
-    park: parkWords,
     budget,
     booking,
     outside,
@@ -476,8 +454,8 @@ export function parseIntent(raw, context = {}) {
 }
 
 /**
- * Fill an intent from the quick chips of the entry, without any text: 今晚吃饭·能回家, 附近午饭, 两个人, +公园.
- * @param {string[]} chips The chip ids: 'dinnerHome', 'lunchNear', 'two', 'park'.
+ * Fill an intent from the quick chips of the entry, without any text: 今晚吃饭·能回家, 附近午饭, 两个人.
+ * @param {string[]} chips The chip ids: 'dinnerHome', 'lunchNear', 'two'.
  * @param {ParseContext} [context] The clock, for the guesses.
  * @returns {Intent} The intent.
  */
@@ -500,7 +478,6 @@ export function chipIntent(chips, context = {}) {
     intent.party = 2;
     intent.guessed = intent.guessed.filter((slot) => slot !== 'party');
   }
-  if (chips.includes('park')) intent.park = true;
   if (!intent.guessed.includes('when')) intent.guessed.push('when');
   return intent;
 }

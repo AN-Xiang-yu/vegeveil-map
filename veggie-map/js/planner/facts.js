@@ -20,9 +20,8 @@ export const FACT_IDS = [
   'meal.minutes',
   'home.lead', 'home.last', 'home.whose', 'home.status', 'home.arrive', 'home.line',
   'timetable.published', 'timetable.calendar',
-  'park.name', 'park.walk',
   'caveat.schedule', 'caveat.holiday', 'caveat.allium', 'caveat.alliumRisk', 'caveat.alcohol', 'caveat.hoursUnknown',
-  'caveat.hoursOld', 'caveat.parkHours', 'caveat.noctilien', 'caveat.checkDiet',
+  'caveat.hoursOld', 'caveat.noctilien', 'caveat.checkDiet',
 ];
 
 /** The sources facts name, by key (shown behind 为什么 with their dates). @type {Record<string, string>} */
@@ -31,7 +30,6 @@ export const SOURCES = {
   menu: 'menu',
   gtfs: 'gtfs',
   rules: 'rules',
-  green: 'green',
 };
 
 /**

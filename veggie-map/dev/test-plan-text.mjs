@@ -88,7 +88,7 @@ function allTexts() {
       add('label', P.labelText(plan.label));
       add('dishes', P.dishText(plan));
       add('caveats', P.caveatText(plan));
-      for (const row of P.timelineRows(plan)) add('timeline', row.text, plan.venue.name + (plan.park ? ` ${plan.park.name}` : ''));
+      for (const row of P.timelineRows(plan)) add('timeline', row.text, plan.venue.name);
       for (const line of P.whyLines(plan, result)) add('why', line);
     }
   });
@@ -113,6 +113,7 @@ for (const lang of ['zh', 'fr', 'en']) {
   check(`${lang}: no text is left with an unfilled {slot} or a raw key`, texts.filter((item) => /\{\w+\}|planner\.[a-z]/.test(item.text)).map((item) => item.text), []);
   check(`${lang}: 排序依据 says no place pays to rank`, /付费|paie|payant|pays|paid/.test(P.rankingLines().join(' ')), true);
   check(`${lang}: the planner is labelled as computed from data, never as AI`, [/AI|IA|智能|intelligen/i.test(P.plannerLabel()), P.plannerLabel().length > 4], [false, true]);
+  check(`${lang}: no text suggests a park or a walk after the meal (the request 然后去公园 adds nothing)`, texts.filter((item) => /公园|散步|(?<![a-z])parcs?(?![a-z])|balade|(?<![a-z])parks?(?![a-z])|stroll/i.test(own(item))).map((item) => item.text), []);
   check(`${lang}: the relaxation of 12区 麻辣烫 names what was widened`, P.relaxText(results[1].steps[0], results[1]).length > 10 && results[1].steps[0].step === 'area', true);
   check(`${lang}: the stale timetable is said, with no time to leave`, P.leaveText(results[6].plans[0], []).lead, t('planner.leave.stale'));
   check(`${lang}: the 末班 line says there is no margin`, /没有余量|sans marge|no margin/.test(P.leaveText(results[0].plans[0], []).last), true);

@@ -7,8 +7,7 @@
  *   3. route the best twelve in the transit worker in one batch: one forward search for every arrival, one backward
  *      search per saved home for every leave-by;
  *   4. drop venues that close too early or miss the train home, score the rest (js/planner/score.js), pick three;
- *   5. route the three in detail (the journey drawn on the map, the ways home measured along the streets, a park after
- *      the meal) and write their facts and caveats (js/planner/facts.js).
+ *   5. route the three in detail (the journey drawn on the map, the ways home measured along the streets) and write their facts and caveats (js/planner/facts.js).
  * Deterministic and without any model call: the same data and request give the same plans. Everything outside
  * (venues, the diet fit, the menu counts, the router) is passed in, so dev/test-planner.mjs runs it in Node.
  */
@@ -23,7 +22,6 @@ import { EAT_MINUTES, homeDeadline, resolveMoment, timetableCheck } from './serv
  * @typedef {import('../store.js').Venue} Venue
  * @typedef {import('../store.js').Profile} Profile
  * @typedef {import('./intent-rules.js').Intent} Intent
- * @typedef {import('./intent-rules.js').NamedPoint} NamedPoint
  * @typedef {import('./leave-by.js').Home} Home
  * @typedef {import('./leave-by.js').LeaveBy} LeaveBy
  * @typedef {import('./score.js').Candidate} Candidate
@@ -33,19 +31,17 @@ import { EAT_MINUTES, homeDeadline, resolveMoment, timetableCheck } from './serv
  * @typedef {import('../transit.js').HomeWay} HomeWay
  * @typedef {{lon: number, lat: number}} Point
  * @typedef {{venues: Venue[], profile: Profile, now: import('./service-day.js').Clock, today: string,
- *   origin: Point & {real: boolean}, homes: Home[], feed: import('./service-day.js').Feed | null, parks: NamedPoint[],
+ *   origin: Point & {real: boolean}, homes: Home[], feed: import('./service-day.js').Feed | null,
  *   fit: (venue: Venue, profile: Profile) => import('../store.js').DietFit,
  *   count: (venue: Venue, profile: Profile) => import('../store.js').EatCount | null,
  *   notice: (venue: Venue, date: string) => {type: string, from: string, to: string} | null,
  *   route: (message: Record<string, unknown>, date: string) => Promise<any>, osmDate: string}} PlannerInput What the
  *   planner works from: the venues, the user's profile, the Paris clock and today, the start (real false when the
- *   phone's position is not known), the saved homes, the bundled timetable's calendar, the named parks, the store's
+ *   phone's position is not known), the saved homes, the bundled timetable's calendar, the store's
  *   rules, the router (askPlanner of js/transit-client.js) and the date of the venue data.
- * @typedef {{name: string, lon: number, lat: number, walk: number, arrive: number, leave: number}} ParkStop A park after
- *   the meal: its name, place, the walk to it (minutes) and the arrival and departure there (minutes after midnight).
  * @typedef {{key: 'A' | 'B' | 'C', label: 'nearest' | 'richest' | 'taste' | '', venue: Venue, candidate: Candidate,
  *   depart: number, arrive: number, eatStart: number, eatEnd: number, minutes: number, walkOnly: boolean,
- *   journey: TripPlan | null, park: ParkStop | null, leaveBy: LeaveBy, homeWay: HomeWay | null, caveats: string[],
+ *   journey: TripPlan | null, leaveBy: LeaveBy, homeWay: HomeWay | null, caveats: string[],
  *   facts: Fact[], score: {total: number, parts: import('./score.js').ScoreParts}, info: number}} Plan One plan.
  * @typedef {{status: 'ok' | 'empty' | 'outside', intent: Intent, moment: import('./service-day.js').Moment,
  *   check: import('./service-day.js').TimetableCheck, plans: Plan[], steps: Relaxation[], notices: string[],
@@ -55,12 +51,6 @@ import { EAT_MINUTES, homeDeadline, resolveMoment, timetableCheck } from './serv
 
 /** At most this many candidates are routed in the batch. @type {number} */
 export const ROUTED = 12;
-/** A park after the meal is looked for within this straight distance of the venue (metres). @type {number} */
-export const PARK_REACH = 1500;
-/** Time spent in the park in a plan (minutes). @type {number} */
-export const PARK_MINUTES = 30;
-/** The kinds of green areas a park stop may be. @type {string[]} */
-export const PARK_KINDS = ['park', 'garden', 'wood'];
 /** Hours older than this (days) are marked "to be checked". @type {number} */
 export const HOURS_OLD_DAYS = 365;
 
@@ -99,30 +89,12 @@ export function requestProfile(profile, intent) {
 export function areaCentre(intent, venues) {
   /** @type {import('./intent-rules.js').Area} */
   const area = intent.area;
-  if (area.kind === 'commune' || area.kind === 'station' || area.kind === 'park') return { lon: area.lon, lat: area.lat };
+  if (area.kind === 'commune' || area.kind === 'station') return { lon: area.lon, lat: area.lat };
   if (area.kind !== 'arr') return null;
   /** @type {Venue[]} */
   const inside = venues.filter((venue) => venue.dep === '75' && venue.arr === area.arr);
   if (!inside.length) return null;
   return { lon: inside.reduce((sum, venue) => sum + venue.lon, 0) / inside.length, lat: inside.reduce((sum, venue) => sum + venue.lat, 0) / inside.length };
-}
-
-/**
- * Find the nearest named park, garden or wood within PARK_REACH of a place.
- * @param {Point} place The place (the venue).
- * @param {Array<NamedPoint & {kind?: string}>} parks The named green areas.
- * @returns {(NamedPoint & {metres: number}) | null} The park and the straight distance; null when none is near.
- */
-export function nearestPark(place, parks) {
-  /** @type {(NamedPoint & {metres: number}) | null} */
-  let best = null;
-  for (const park of parks) {
-    if (park.kind && !PARK_KINDS.includes(park.kind)) continue;
-    /** @type {number} */
-    const metres = metresBetween(place, park);
-    if (metres <= PARK_REACH && (!best || metres < best.metres)) best = { ...park, metres };
-  }
-  return best;
 }
 
 /**
@@ -192,11 +164,6 @@ export function factsOf(plan, about) {
   if (about.profile.avoid.includes('alcohol')) caveats.push('caveat.alcohol');
   if (plan.candidate.open === null) caveats.push('caveat.hoursUnknown');
   else if (dataAge(venue, about.today) > HOURS_OLD_DAYS) caveats.push('caveat.hoursOld');
-  if (plan.park) {
-    facts.push(fact('park.name', 'name', plan.park.name, 'green'));
-    facts.push(fact('park.walk', 'minutes', plan.park.walk, 'rules'));
-    caveats.push('caveat.parkHours');
-  }
   for (const id of caveats) facts.push(fact(id, 'flag', true, 'rules'));
   return { facts, caveats };
 }
@@ -319,28 +286,12 @@ export async function makePlans(intent, input) {
   if (!usable.length) return base;
   /** @type {Array<{label: 'nearest' | 'richest' | 'taste' | '', c: Candidate}>} */
   const picks = pickThree(usable.map((item) => item.c));
-  /* the three in detail: the journey, the park after the meal, the ways home along the streets */
-  /** @type {Map<string, NamedPoint & {metres: number}>} */
-  const parkOf = new Map();
-  if (intent.park) {
-    for (const pick of picks) {
-      /** @type {(NamedPoint & {metres: number}) | null} */
-      const park = nearestPark(pick.c.venue, input.parks);
-      if (park) parkOf.set(pick.c.venue.id, park);
-    }
-  }
+  /* the three in detail: the journey and the ways home along the streets */
   started = Date.now();
   /** @type {{plans: Record<string, TripPlan | null>, homes: Array<Record<string, HomeWay | null>>}} */
   const detail = await input.route({
     type: 'detail', from: { lon: origin.lon, lat: origin.lat }, depart: moment.depart, deadline, homes: homeStops,
-    places: picks.flatMap((pick) => {
-      /** @type {NamedPoint & {metres: number} | undefined} */
-      const park = parkOf.get(pick.c.venue.id);
-      /** @type {Array<{id: string, lon: number, lat: number}>} */
-      const list = [{ id: pick.c.venue.id, lon: pick.c.venue.lon, lat: pick.c.venue.lat }];
-      if (park) list.push({ id: `park:${pick.c.venue.id}`, lon: park.lon, lat: park.lat });
-      return list;
-    }),
+    places: picks.map((pick) => ({ id: pick.c.venue.id, lon: pick.c.venue.lon, lat: pick.c.venue.lat })),
   }, moment.date);
   timings.detail = Date.now() - started;
   /** @type {Array<'A' | 'B' | 'C'>} */
@@ -356,26 +307,10 @@ export async function makePlans(intent, input) {
     const eatStart = Math.max(arrive, moment.eatAt);
     /** @type {number} */
     const eatEnd = eatStart + EAT_MINUTES;
-    /** @type {(NamedPoint & {metres: number}) | undefined} */
-    const green = parkOf.get(pick.c.venue.id);
-    /** @type {ParkStop | null} */
-    const park = green ? { name: green.name, lon: green.lon, lat: green.lat, walk: Math.max(1, Math.round((green.metres * 1.3) / 80)), arrive: 0, leave: 0 } : null;
-    if (park) {
-      park.arrive = eatEnd + park.walk;
-      park.leave = park.arrive + PARK_MINUTES;
-    }
-    /** @type {string} */
-    const from = park ? `park:${pick.c.venue.id}` : pick.c.venue.id;
     /** @type {Array<HomeWay | null>} */
-    const ways = homeStops.map((_, h) => (detail && detail.homes && detail.homes[h] ? detail.homes[h][from] || null : null));
+    const ways = homeStops.map((_, h) => (detail && detail.homes && detail.homes[h] ? detail.homes[h][pick.c.venue.id] || null : null));
     /** @type {LeaveBy} */
-    let leaveBy = homes.length ? (park ? leaveByOf(ways, check, park.arrive, PARK_MINUTES) : leaveByOf(ways, check, eatStart)) : item.leaveBy;
-    if (homes.length && park && leaveBy.status !== 'ok' && check.ok) {
-      /* no time for the park before the last train: the plan keeps the venue's own leave-by and drops the park */
-      leaveBy = leaveByOf(homeStops.map((_, h) => (detail.homes[h] ? detail.homes[h][pick.c.venue.id] || null : null)), check, eatStart);
-    }
-    /** @type {boolean} */
-    const parkKept = Boolean(park) && (!homes.length || !check.ok || leaveBy.ways === ways);
+    const leaveBy = homes.length ? leaveByOf(ways, check, eatStart) : item.leaveBy;
     /** @type {Plan} */
     const plan = {
       key: keys[i], label: pick.label, venue: pick.c.venue, candidate: pick.c,
@@ -383,7 +318,6 @@ export async function makePlans(intent, input) {
       arrive, eatStart, eatEnd,
       minutes: journey && !item.walkOnly ? journey.minutes : pick.c.minutes,
       walkOnly: item.walkOnly, journey,
-      park: parkKept ? park : null,
       leaveBy,
       homeWay: leaveBy.status === 'ok' ? leaveBy.ways[leaveBy.whose] || null : null,
       caveats: [], facts: [], score: scoreOf(pick.c), info: infoOf(pick.c),

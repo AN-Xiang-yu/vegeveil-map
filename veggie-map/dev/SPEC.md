@@ -101,7 +101,7 @@ Any element with `data-overlay-close` closes the overlay. When it opens, the she
 | File | Content | From |
 |---|---|---|
 | `roads.json` | street centre lines with a class `c` and a name | Tronçons de Voies, Filaire de voies, Dénominations des emprises des voies actuelles |
-| `green.json` | parks, gardens, woods, cemeteries, verges | Espaces verts et assimilés; PLU bioclimatique - Plan de zonage (State-run gardens) |
+| `green.json` | parks, gardens, woods, cemeteries, verges (map background only; the planner does not read it) | Espaces verts et assimilés; PLU bioclimatique - Plan de zonage (State-run gardens) |
 | `water.json` | the Seine, canals and basins | Plan de voirie - Voies d'eau |
 | `arrondissements.json`, `paris-outline.json` | the 20 arrondissements and the city outline | Arrondissements |
 | `labels.json` | arrondissement, quartier and landmark points | Arrondissements, Quartiers administratifs; landmarks entered by hand |
@@ -132,6 +132,10 @@ Two kinds, both kept light:
 
 - In the map and the shell, 清新绿 only, all through tokens (see "The look"): the leaning map and its building blocks, pins as small solids on a contact shadow, the key-like main buttons, shaded avatars and the user's standing figure. `dev/buildings-test.html` and `dev/avatars-test.html` show the buildings and the avatars on their own.
 - On the venue page: the 3D card of the building from IGN BD TOPO (`js/storefront.js`, `js/ui/storefront.js`, `js/buildings.js`), drawn from open data, never a photo or a made-up scene.
+
+## The planner (`js/planner/`, `js/ui/plan-*.js`)
+
+Its scope is the app's: vegetarian food the user can eat, the way there and the way home. A plan is the journey, the meal and, when asked, the leave-by and the way home; nothing else. It suggests no stop before or after the meal (no park, walk, café or sight): words such as 公园, 散步, parc, balade, park or walk after the meal are ignored, with no chip and no message (`dev/test-intent-rules.mjs` and `dev/test-planner.mjs` check it).
 
 ## Data
 

@@ -1,7 +1,7 @@
 /**
  * Checks of the whole planner (js/planner/planner.js) on the app's real data and timetable, run as the app runs it:
  * the four scenarios (dinner then home before the last train, lunch near me within a walk, an unsatisfiable request
- * relaxed openly, a park after the meal) and the evaluation requests that change the plans (booking, rules to
+ * relaxed openly, park words after the meal that add nothing) and the evaluation requests that change the plans (booking, rules to
  * ignore, a city outside, a meal after midnight, 31 December, two homes, no 五辛, no alcohol, a stale timetable).
  * The honesty rules block: plans only from the data, labels true among the plans shown, caveats always there, no
  * leave-by claim without a fresh timetable, every relaxation recorded. Run from the project folder:
@@ -73,7 +73,7 @@ function honest(name, result) {
   check(`${name}: every fact has a known id`, result.plans.every((item) => item.facts.every((fact) => FACT_IDS.includes(fact.id))), true);
   check(`${name}: a plan by transit says it follows the timetable, not live times`, result.plans.every((item) => item.walkOnly || item.caveats.includes('caveat.schedule')), true);
   check(`${name}: a leave-by is claimed only on a fresh timetable`, result.plans.every((item) => item.leaveBy.status !== 'ok' || result.check.ok), true);
-  check(`${name}: a claimed leave-by leaves time for the meal`, result.plans.every((item) => item.leaveBy.status !== 'ok' || item.leaveBy.lead >= (item.park ? item.park.arrive + 30 : item.eatStart + 60) - 0.01), true);
+  check(`${name}: a claimed leave-by leaves time for the meal`, result.plans.every((item) => item.leaveBy.status !== 'ok' || item.leaveBy.lead >= item.eatStart + 60 - 0.01), true);
   check(`${name}: the venue is open on arrival with 45 minutes to spare (or its hours are unknown and said so)`, result.plans.every((item) => item.candidate.open !== false && (item.candidate.open !== null || item.caveats.includes('caveat.hoursUnknown'))), true);
 }
 
@@ -107,13 +107,16 @@ check('mala: the area was widened first, and said', mala.steps.length > 0 && mal
 check('mala: the 麻辣烫 places of the data come first', mala.plans.filter((item) => item.candidate.cuisine === 'strict').length >= 2, true);
 check('mala: where the 麻辣烫 places are is said', mala.places.length > 0, true);
 
-// ---- (d) dinner then a park ----
+// ---- (d) dinner then a park: the park words add nothing, the plans are the meal and the way home ----
 /** @type {import('../js/planner/planner.js').PlanResult} */
 const park = await plan('今晚吃饭然后去公园走走，回家', { at: '2026-12-30T19:00:00+01:00', here: MARAIS, homes: [HOME] });
-honest('park', park);
-check('park: every plan names a park near its venue', park.plans.every((item) => item.park && item.park.name.length > 0), true);
-check('park: the park hours are said to be unknown', park.plans.every((item) => item.caveats.includes('caveat.parkHours')), true);
-check('park: the park is named as the data names it (a green area of the map files)', park.plans.every((item) => env.files.parks.some((green) => green.name === (item.park && item.park.name))), true);
+/** @type {import('../js/planner/planner.js').PlanResult} */
+const noPark = await plan('今晚吃饭，回家', { at: '2026-12-30T19:00:00+01:00', here: MARAIS, homes: [HOME] });
+honest('park words', park);
+check('park words: plans are made', park.plans.length > 0, true);
+check('park words: no plan has a park or any stop after the meal', park.plans.every((item) => !('park' in item) && !item.facts.some((fact) => /park/i.test(fact.id)) && !item.caveats.some((id) => /park/i.test(id))), true);
+check('park words: the same venues and leave-bys as without them', park.plans.map((item) => [item.venue.id, item.leaveBy.lead]), noPark.plans.map((item) => [item.venue.id, item.leaveBy.lead]));
+check('park words: no notice about them', park.notices, noPark.notices);
 
 // ---- evaluation requests ----
 /** @type {import('../js/planner/planner.js').PlanResult} */

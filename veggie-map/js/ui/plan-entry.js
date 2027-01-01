@@ -1,6 +1,6 @@
 /**
  * The way into the meal planner on the map: a compact pill 说说你想吃什么 and, under it, four quick chips
- * (今晚吃饭·能回家, 附近午饭, 两个人, +公园). The pill opens the planner with its text field focused; a chip opens it and
+ * (今晚吃饭·能回家, 附近午饭, 两个人). The pill opens the planner with its text field focused; a chip opens it and
  * plans at once from that chip (js/ui/plan-sheet.js). Hidden while the sheet is full, a venue is open or the
  * planner itself is open (css/planner.css).
  */
@@ -13,7 +13,6 @@ export const ENTRY_CHIPS = [
   { id: 'dinnerHome', key: 'planner.chip.dinnerHome' },
   { id: 'lunchNear', key: 'planner.chip.lunchNear' },
   { id: 'two', key: 'planner.chip.two' },
-  { id: 'park', key: 'planner.chip.park' },
 ];
 
 /**

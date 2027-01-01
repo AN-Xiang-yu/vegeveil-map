@@ -16,7 +16,7 @@ import { leaveText, dishText, caveatText, timelineRows, whyLines, noticeLines, e
  */
 
 /** The timeline's icon for each row kind. @type {Record<string, string>} */
-const ROW_ICONS = { leave: 'clock', walk: 'walk', ride: 'route', arrive: 'pin', eat: 'fork', park: 'leaf', home: 'clock' };
+const ROW_ICONS = { leave: 'clock', walk: 'walk', ride: 'route', arrive: 'pin', eat: 'fork', home: 'clock' };
 
 /**
  * Build the head of the results: the notices, the widenings, and the reasons when there is no plan.

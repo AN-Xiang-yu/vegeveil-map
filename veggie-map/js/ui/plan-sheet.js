@@ -140,12 +140,10 @@ export function chipsOf(intent, homes) {
     chips.push({ slot: 'home', text, guessed: false, act: 'home' });
     if (intent.homeBy !== null) chips.push({ slot: 'homeBy', text: t('planner.slot.homeBy', { time: clockText(intent.homeBy) }), guessed: false, act: 'homeBy' });
   }
-  if (intent.park) chips.push({ slot: 'park', text: t('planner.slot.park'), guessed: false, act: 'park' });
   if (intent.budget !== null) chips.push({ slot: 'budget', text: t('planner.slot.budget', { budget: formatNumber(intent.budget) }), guessed: false, act: 'budget' });
   /** @type {Chip[]} */
   const adds = [];
   if (!intent.home) adds.push({ slot: 'addHome', text: t('planner.slot.addHome'), guessed: false, act: 'addHome' });
-  if (!intent.park) adds.push({ slot: 'addPark', text: t('planner.slot.addPark'), guessed: false, act: 'addPark' });
   if (intent.party < 2) adds.push({ slot: 'addTwo', text: t('planner.slot.addTwo'), guessed: false, act: 'addTwo' });
   return { chips, adds };
 }
@@ -197,10 +195,8 @@ export function editIntent(intent, act, homes) {
     next.homeBy = null;
     next.twoHomes = false;
   } else if (act === 'homeBy') next.homeBy = null;
-  else if (act === 'park') next.park = false;
   else if (act === 'budget') next.budget = null;
   else if (act === 'addHome') next.home = true;
-  else if (act === 'addPark') next.park = true;
   else if (act === 'addTwo') {
     next.party = 2;
     known('party');

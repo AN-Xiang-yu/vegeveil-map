@@ -2,8 +2,8 @@
  * The words of the planner's results, in the interface language, written from a plan's facts only (js/planner/facts.js):
  * the leave-by line and its "no margin" line, the dish count chip, the merged caveat line, the timeline, the 为什么
  * sources and dates, each relaxation, the notices, and the 排序依据 explanation. Negative claims always say "in our
- * data"; nothing claims "best", "guaranteed", "100%", a venue free of 五辛 or alcohol, live transit, prices or park
- * hours (dev/test-plan-text.mjs checks every text in the three languages). Venue names are inserted as they are in
+ * data"; nothing claims "best", "guaranteed", "100%", a venue free of 五辛 or alcohol, live transit or prices
+ * (dev/test-plan-text.mjs checks every text in the three languages). Venue names are inserted as they are in
  * the data, never translated. Pure apart from the i18n tables.
  */
 import { t, tn, formatClock, formatMinutes, formatNumber, listJoin, ordinal, currentLang } from '../i18n.js';
@@ -15,7 +15,7 @@ import { CUISINES } from './intent-rules.js';
  * @typedef {import('./planner.js').PlanResult} PlanResult
  * @typedef {import('./relax.js').Relaxation} Relaxation
  * @typedef {import('./intent-rules.js').Intent} Intent
- * @typedef {{kind: 'leave' | 'walk' | 'ride' | 'arrive' | 'eat' | 'park' | 'home', text: string, time?: string,
+ * @typedef {{kind: 'leave' | 'walk' | 'ride' | 'arrive' | 'eat' | 'home', text: string, time?: string,
  *   badge?: import('../nav.js').Badge}} TimelineRow One row of a plan's timeline.
  */
 
@@ -33,7 +33,6 @@ export const TEMPLATE_FACTS = {
   'planner.tl.leave': ['trip.depart'],
   'planner.tl.arrive': ['trip.arrive'],
   'planner.tl.eat': ['meal.minutes'],
-  'planner.tl.park': ['park.name', 'park.walk'],
   'planner.tl.home': ['home.lead', 'home.line', 'home.arrive'],
   'planner.why.venue': ['venue.name'],
   'planner.why.menu': ['venue.dishes'],
@@ -113,7 +112,7 @@ export function dishText(plan) {
 }
 
 /**
- * Write the merged caveat line, in the plan's order (schedule only, special night, 五辛, alcohol, hours, park...).
+ * Write the merged caveat line, in the plan's order (schedule only, special night, 五辛, alcohol, hours...).
  * @param {Plan} plan The plan.
  * @returns {string} The caveats joined; '' when there are none.
  */
@@ -143,7 +142,7 @@ export function areaText(intent) {
   const area = intent.area;
   if (area.kind === 'arr') return t('planner.area.arr', { arr: ordinal(area.arr), n: area.arr });
   if (area.kind === 'commune') return t('planner.area.commune', { name: area.name });
-  if (area.kind === 'station' || area.kind === 'park') return t('planner.area.near', { name: area.name });
+  if (area.kind === 'station') return t('planner.area.near', { name: area.name });
   if (intent.walkMinutes) return t('planner.area.walk', { minutes: formatNumber(intent.walkMinutes) });
   return t('planner.area.here');
 }
@@ -179,7 +178,7 @@ export function relaxText(step, result) {
 }
 
 /**
- * Write the timeline of a plan: leave, walk, lines, arrive, eat, a park, the way home.
+ * Write the timeline of a plan: leave, walk, lines, arrive, eat, the way home.
  * @param {Plan} plan The plan.
  * @returns {TimelineRow[]} The rows in order.
  */
@@ -199,7 +198,6 @@ export function timelineRows(plan) {
   }
   rows.push({ kind: 'arrive', time: clockText(plan.arrive, 'up'), text: t('planner.tl.arrive', { time: clockText(plan.arrive, 'up') }) });
   rows.push({ kind: 'eat', text: t('planner.tl.eat', { minutes: formatMinutes(Number((factOf(plan, 'meal.minutes') || { value: 60 }).value)) }) });
-  if (plan.park) rows.push({ kind: 'park', text: t('planner.tl.park', { minutes: formatMinutes(plan.park.walk), name: plan.park.name }) });
   if (plan.leaveBy.status === 'ok' && plan.homeWay) {
     /** @type {string} */
     const lines = listJoin(plan.homeWay.rides.map((ride) => lineBadge(ride.route).text));
@@ -234,7 +232,6 @@ export function whyLines(plan, result) {
   }
   if (plan.walkOnly) lines.push(t('planner.why.walk'));
   if (result.moment.special) lines.push(t(`planner.why.special.${result.moment.special}`));
-  if (plan.park) lines.push(t('planner.why.park'));
   lines.push(t('planner.why.fit', { fit: t(`planner.fit.${plan.candidate.fit.level}`) }));
   for (const step of result.steps) lines.push(relaxText(step, result));
   lines.push(t('planner.why.rules'));
