@@ -211,6 +211,8 @@ export const STRINGS = {
   "dir.to.6": "vers l’ouest",
   "dir.to.7": "vers le nord-ouest",
   "dock.card": "Fiche",
+  "dock.ask": "Manger",
+  "dock.askLabel": "Manger : dis ce que tu veux manger, je te propose des plans",
   "dock.cardLabel": "Fiche régime : montre au personnel ce que tu ne manges pas",
   "dock.go": "Y aller",
   "dock.goLabel": "Y aller : itinéraire jusqu’à {name}",

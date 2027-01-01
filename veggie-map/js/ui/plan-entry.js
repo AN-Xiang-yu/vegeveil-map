@@ -16,12 +16,11 @@ export const ENTRY_CHIPS = [
 ];
 
 /**
- * Build the pill and the chips.
+ * Build the chips (the planner itself opens from the dock's centre key, 吃什么).
  * @returns {string} The markup.
  */
 export function entryMarkup() {
-  return html`<button class="plan-pill" type="button" data-plan-open aria-label="${t('planner.pillLabel')}">${raw(icon('chat', { size: 18 }))}<span>${t('planner.pill')}</span></button>
-    <div class="plan-chips" role="group" aria-label="${t('planner.chipsLabel')}">
+  return html`<div class="plan-chips" role="group" aria-label="${t('planner.chipsLabel')}">
       ${ENTRY_CHIPS.map((chip) => html`<button class="plan-chip" type="button" data-plan-chip="${chip.id}">${t(chip.key)}</button>`)}
     </div>`;
 }

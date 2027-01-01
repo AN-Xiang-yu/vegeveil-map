@@ -111,11 +111,11 @@ const STATE_ATTRIBUTES = ['data-pop', 'data-on', 'data-base'];
  */
 const DRAG_CLICK_GRACE = 400;
 /**
- * The spoken name of the clear jelly key in the middle of the dock while it is 忌口卡 (no venue open): it opens the
- * diet card from any tab.
+ * The spoken name of the clear jelly key in the middle of the dock while no venue or plan is open: 吃什么, which opens
+ * the meal planner (the diet card stays on the venue page's 给店员看 and in 我的).
  * @type {string}
  */
-const CARD_KEY_LABEL = t('dock.cardLabel');
+const CARD_KEY_LABEL = t('dock.askLabel');
 /** @type {string} */
 const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]';
 /** @type {string} */
@@ -1383,14 +1383,14 @@ function initDock() {
    */
   const tabButton = (entry) => html`<button class="dock__tab" type="button" data-tab="${entry.tab}">${raw(icon(entry.icon, { size: 24, cls: 'dock__line' }))}${raw(icon(entry.icon, { size: 24, fill: true, cls: 'dock__fill' }))}<span>${entry.label}</span></button>`;
   mount(dock, html`${tabButton(TABS[0])}
-    <button class="dock__mine" id="diet-card-key" type="button" data-mode="card" aria-label="${CARD_KEY_LABEL}"><span class="dock__faces"><span class="dock__face dock__face--card">${raw(icon('dietcard', { size: 22 }))}<span>${t('dock.card')}</span></span><span class="dock__face dock__face--go" aria-hidden="true">${raw(icon('walk', { size: 22 }))}<span>${t('dock.go')}</span></span></span></button>
+    <button class="dock__mine" id="diet-card-key" type="button" data-mode="card" aria-label="${CARD_KEY_LABEL}"><span class="dock__faces"><span class="dock__face dock__face--card">${raw(icon('chat', { size: 22 }))}<span>${t('dock.ask')}</span></span><span class="dock__face dock__face--go" aria-hidden="true">${raw(icon('walk', { size: 22 }))}<span>${t('dock.go')}</span></span></span></button>
     ${tabButton(TABS[1])}`);
   on(dock, 'click', '.dock__tab', (_event, target) => pickTab(/** @type {'map' | 'me'} */ (target.dataset.tab)));
   on(dock, 'click', '#diet-card-key', (_event, key) => {
     key.focus({ preventScroll: true }); /* a browser that does not focus a clicked button still gets the focus back here */
     if (key.dataset.mode === 'go' && planKey()) document.dispatchEvent(new CustomEvent('vm:plan-go', { detail: { id: state.planGo } }));
     else if (key.dataset.mode === 'go') goVenue();
-    else openOverlay('card');
+    else document.dispatchEvent(new CustomEvent('vm:plan-open', { detail: { chips: [] } }));
   });
   syncKey();
 }

@@ -405,7 +405,7 @@ check('the four looks set exactly the same names', lookNames.every((names) => na
 /** @type {string[]} */
 const mineTokens = ['--mine-size', '--mine-icon', '--mine-lift', '--mine-border', '--mine-radius', '--mine-width', '--mine-flow', '--mine-on-ring', '--mine-on-bg', '--mine-on-shadow', '--mine-ink', '--mine-glass', '--mine-shine', '--mine-font', '--mine-pad'];
 check('every look sets the tokens of the centre key 忌口卡', lookNames.every((names) => mineTokens.every((name) => names.split(' ').includes(name))), true);
-check('the dock draws the centre key 忌口卡 that opens the diet card', [/id="diet-card-key"/.test(shellSource), /'#diet-card-key'[^]*?openOverlay\('card'\)/.test(shellSource), /\.dock__mine \{/.test(readFileSync(path.join(ROOT, 'css/app.css'), 'utf8'))], [true, true, true]);
+check('the dock draws the centre key 吃什么 that opens the meal planner (not the diet card)', [/id="diet-card-key"/.test(shellSource), /'#diet-card-key'[^]*?vm:plan-open/.test(shellSource), /'#diet-card-key'[^]*?openOverlay\('card'\)[^]*?syncKey\(\);/.test(shellSource), /\.dock__mine \{/.test(readFileSync(path.join(ROOT, 'css/app.css'), 'utf8'))], [true, true, false, true]);
 /** @type {string} */
 const venueSource = readFileSync(path.join(ROOT, 'js/ui/venue-real.js'), 'utf8');
 check('the venue page has 给店员看, no 路线 of its own (the dock\'s 出发 starts the way) and no zero-match link', [venueSource.includes('data-act="card">${raw(icon(\'dietcard\', { size: 18 }))}${t(\'venue.showStaff\')}'), venueSource.includes('data-act="go"'), venueSource.includes('给服务员看我的忌口')], [true, false, false]);

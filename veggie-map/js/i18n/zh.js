@@ -211,6 +211,8 @@ export const STRINGS = {
   "dir.to.6": "向西",
   "dir.to.7": "向西北",
   "dock.card": "忌口卡",
+  "dock.ask": "吃什么",
+  "dock.askLabel": "吃什么：说说你想吃什么，给你几个方案",
   "dock.cardLabel": "忌口卡：给店员看我的忌口",
   "dock.go": "出发",
   "dock.goLabel": "出发：带路去 {name}",
