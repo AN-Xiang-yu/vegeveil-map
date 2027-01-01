@@ -1,7 +1,8 @@
 /**
  * Checks of js/buildings.js (finding the building of a place) on made-up footprints and on the real files: one place
  * in Montreuil and one in Paris (BD TOPO tiles; the Paris one also in data/map/buildings.json). Also counts how many
- * venues have a building within 15 m. Run from the project folder: node dev/test-buildings.mjs
+ * venues have a building within 15 m, and that the tiles hold every block the venue page's 3D card draws. Run from the
+ * project folder: node dev/test-buildings.mjs
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,7 @@ import path from 'node:path';
 import {
   INDEX_FILE, PARIS_FILE, buildingAt, footprintArea, footprintMetres, loadBuildingsNear, makeLoader, tileRows, tilesInBox, tilesNear,
 } from '../js/buildings.js';
+import { CARD_RADIUS, CARD_NEAR_METRES } from '../js/storefront.js';
 
 /** @type {string} */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -155,6 +157,8 @@ const disk = makeLoader(async (file) => {
 /** @type {any} */
 const realIndex = await disk(INDEX_FILE);
 check('the real index has tiles', tileRows(realIndex).length > 0, true);
+/* the venue page's 3D card draws every block within CARD_RADIUS of the venue: the tiles must hold them all */
+check('the tiles hold every block the 3D card draws (its base within the tiles\' radius, read with a margin)', [realIndex.radius >= CARD_RADIUS, CARD_NEAR_METRES > CARD_RADIUS], [true, true]);
 check('every real tile is a file under 400 KB', tileRows(realIndex).every((row) => {
   try {
     return readFileSync(path.join(ROOT, 'data/map', row.f)).length <= 400000;

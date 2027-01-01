@@ -1,18 +1,22 @@
 /**
  * Checks of js/storefront.js (the venue's building as a small 3D model, from the open buildings files) on made-up
  * shapes and on the real files: the City of Paris file (data/map/buildings.json) and, as the card of js/ui/storefront.js
- * reads them, the IGN BD TOPO tiles of Paris and the inner ring through js/buildings.js. Run with
- * `node dev/test-storefront.mjs`.
+ * reads them, the IGN BD TOPO tiles of Paris and the inner ring through js/buildings.js, with the streets of the
+ * walking network (js/walk-route.js streetsNear). Also checks how the card is wired into the venue page: the empty slot
+ * under the head, a card only for a venue with a model, the WebGL context given back, Back closing the full view
+ * only, and the words of the caption. Run with `node dev/test-storefront.mjs`.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  KIND, FIND_METRES, CONTEXT_METRES, metresPerDegree, toLocal, insidePoly, nearestOnSegment, nearestFacade, ringArea2,
-  baseRing, clipRing, clipPoly, triangulate, buildFootprintIndex, footprintsNear, findFootprint, buildStorefrontMesh,
-  storefrontModel, storefrontAsset,
+  KIND, FIND_METRES, CONTEXT_METRES, CARD_RADIUS, CARD_NEAR_METRES, STREET_WIDTH, PATH_WIDTH, LABEL_MAX, metresPerDegree,
+  toLocal, insidePoly, nearestOnSegment, nearestFacade, ringArea2, baseRing, clipRing, clipPoly, clipSegment, streetLabels,
+  triangulate, buildFootprintIndex, footprintsNear, findFootprint, buildStorefrontMesh, storefrontModel, storefrontAsset,
 } from '../js/storefront.js';
 import { makeLoader, loadBuildingsNear, PARIS_FILE } from '../js/buildings.js';
+import { buildWalkNet, streetsNear } from '../js/walk-route.js';
+import * as i18n from '../js/i18n.js';
 
 /** The veggie-map folder. @type {string} */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -153,14 +157,28 @@ check('the venue block has a wall, a roof band and a roof', [kindCount(KIND.WALL
 check('the venue block is outlined: 4 roof edges and 4 corners', model && model.lines.length / 6, 8);
 check('two neighbours as context, the far block left out', [kindCount(KIND.CONTEXT_WALL), kindCount(KIND.CONTEXT_ROOF)], [48, 12]);
 check('the round base is a fan of 48 triangles', kindCount(KIND.GROUND), 144);
-check('the base first, then the venue block, then the neighbours', model && [
+check('the base, the streets (none here), the shadows, the venue block with its door, then the neighbours', model && [
   model.kinds.slice(0, 144).every((k) => k === KIND.GROUND),
-  model.kinds.slice(144, model.contextFirst).every((k) => k >= KIND.WALL),
+  [model.streetFirst, model.shadowFirst],
+  model.kinds.slice(model.shadowFirst, model.blockFirst).every((k) => k === KIND.SHADOW),
+  model.kinds.slice(model.blockFirst, model.contextFirst).every((k) => k >= KIND.WALL && k !== KIND.STREET && k !== KIND.SHADOW),
   model.kinds.slice(model.contextFirst).every((k) => k === KIND.CONTEXT_WALL || k === KIND.CONTEXT_ROOF),
-], [true, true, true]);
-check('every triangle turns counter-clockwise seen from its outside (back faces can be culled)', (() => {
+], [true, [144, 144], true, true, true]);
+check('every block casts a shadow: its footprint at both ends and two triangles per wall edge', [kindCount(KIND.SHADOW), model && model.shadowFirst < model.blockFirst], [3 * (3 * (2 + 2 + 8)), true]);
+check('a door on the shop facade: one panel of 2 triangles, facing the street, at the venue point', (() => {
+  if (!model) return null;
+  /** @type {number} */
+  let at = -1;
+  for (let i = 0; i < model.count; i += 1) if (model.kinds[i] === KIND.DOOR && at < 0) at = i;
+  /** @type {number[]} */
+  const zs = [];
+  for (let i = 0; i < model.count; i += 1) if (model.kinds[i] === KIND.DOOR) zs.push(model.positions[i * 3 + 2]);
+  return [kindCount(KIND.DOOR), round(model.normals[at * 3 + 1], 3), round(model.door.x, 2), round(model.door.y, 2), round(Math.max(...zs), 2)];
+})(), [6, -1, 0, 1.92, 2.4]);
+check('every triangle but the shadows turns counter-clockwise seen from its outside (back faces can be culled)', (() => {
   if (!model) return false;
   for (let i = 0; i < model.count; i += 3) {
+    if (model.kinds[i] === KIND.SHADOW) continue;
     /** @type {number[][]} */
     const p = [0, 1, 2].map((k) => [model.positions[(i + k) * 3], model.positions[(i + k) * 3 + 1], model.positions[(i + k) * 3 + 2]]);
     /** @type {number[]} */
@@ -197,6 +215,45 @@ check('a ground-floor-only block has no plain wall', (() => {
   return low ? low.kinds.filter((k) => k === KIND.WALL).length : -1;
 })(), 0);
 check('a venue with no block near has no model', storefrontModel(index, ...at(120, -150)), null);
+
+// ---- the streets around ----
+check('clipSegment keeps a segment inside the circle whole', clipSegment([-5, 0], [5, 0], 40), [[-5, 0], [5, 0]]);
+check('clipSegment cuts a street crossing the base at its edge', (clipSegment([-100, 3], [100, 3], 40) || []).map((p) => p.map((v) => round(v, 3))), [[round(-Math.sqrt(1600 - 9), 3), 3], [round(Math.sqrt(1600 - 9), 3), 3]]);
+check('clipSegment drops a segment off the base, and a point', [clipSegment([50, 50], [60, 50], 40), clipSegment([1, 1], [1, 1], 40)], [null, null]);
+/** @type {Array<{a: [number, number], b: [number, number], name: string}>} */
+const streetPieces = [
+  { a: at(-80, -6), b: at(80, -6), name: 'Rue Devant' }, // the street the shop faces, 6 m south
+  { a: at(12, -80), b: at(12, 80), name: 'Rue à Côté' }, // a side street, 12 m east
+  { a: at(-30, 30), b: at(-20, 30), name: '' }, // a path
+  { a: at(300, 300), b: at(310, 300), name: 'Rue Lointaine' }, // far away
+];
+/** @type {ReturnType<typeof buildStorefrontMesh>} */
+const withStreets = buildStorefrontMesh(index.items[0], footprintsNear(index, LON0, LAT0, CONTEXT_METRES), LON0, LAT0, CONTEXT_METRES, streetPieces);
+/**
+ * Count the street triangles of a model.
+ * @param {ReturnType<typeof buildStorefrontMesh>} built The model.
+ * @returns {number} How many street vertices it has, divided by 3.
+ */
+function streetTriangles(built) {
+  return built ? built.kinds.filter((k) => k === KIND.STREET).length / 3 : -1;
+}
+check('three street pieces on the base (the far one left out), each a ribbon of 2 triangles and two round caps', [withStreets && withStreets.streets, streetTriangles(withStreets)], [3, 3 * (2 + 2 * 8)]);
+check('the streets come right after the base and lie flat on it', withStreets && [
+  withStreets.streetFirst,
+  withStreets.kinds.slice(withStreets.streetFirst, withStreets.shadowFirst).every((k) => k === KIND.STREET),
+  (() => { for (let i = withStreets.streetFirst; i < withStreets.shadowFirst; i += 1) if (withStreets.positions[i * 3 + 2] !== 0 || withStreets.normals[i * 3 + 2] !== 1) return false; return true; })(),
+], [144, true, true]);
+check('a named street is drawn wider than a path', (() => {
+  if (!withStreets) return null;
+  /** @type {number[]} */
+  const ys = [];
+  for (let i = withStreets.streetFirst; i < withStreets.streetFirst + 6; i += 1) ys.push(withStreets.positions[i * 3 + 1]);
+  return [STREET_WIDTH > PATH_WIDTH, round(Math.max(...ys) - Math.min(...ys), 2)];
+})(), [true, PATH_WIDTH]);
+check('the labels name the nearest streets first, one per name, never a path', withStreets && withStreets.labels.map((label) => label.name), ['Rue Devant', 'Rue à Côté']);
+check('a label sits along its street, clear of the shop', withStreets && withStreets.labels.map((label) => [round(label.y, 1), round(Math.hypot(label.x, label.y), 0)]), [[-6, 15], [14, 18]]);
+check('at most LABEL_MAX labels', streetLabels([1, 2, 3, 4, 5].map((n) => ({ a: [n * 5, -20], b: [n * 5, 20], name: `Rue ${n}` }))).length, LABEL_MAX);
+check('the streets change nothing of the buildings', withStreets && model && [withStreets.count - withStreets.shadowFirst, withStreets.door], [model.count - model.shadowFirst, model.door]);
 check('a venue without a place has no model', storefrontModel(index, NaN, LAT0), null);
 
 // ---- the hook for real assets later ----
@@ -283,8 +340,10 @@ console.log(`  real venues with a model: Paris ${tally.paris.model} of ${tally.p
 console.log(`  Soya: block ${soyaBlock ? soyaBlock.item.h : '?'} m high, point ${soyaBlock ? (soyaBlock.inside ? 'inside' : `${round(soyaBlock.distance, 1)} m outside`) : '?'}`);
 console.log(`  index ${round(indexMs, 1)} ms; slowest model ${round(worstMs, 2)} ms; largest ${mostVertices} vertices`);
 
-/* the card's way: the footprints within 50 m of each venue, from the BD TOPO tiles (the Paris file only where no tile
-   is near), one index per set of files */
+/* the card's way: the footprints within CARD_NEAR_METRES of each venue, from the BD TOPO tiles (the Paris file only
+   where no tile is near), one index per set of files, the base CARD_RADIUS wide, and the streets of the walking
+   network around */
+check('the walking network builds', buildWalkNet(JSON.parse(readFileSync(path.join(ROOT, 'data/map/walk-net.json'), 'utf8'))), true);
 /** @type {(file: string) => Promise<any | null>} */
 const loadFile = makeLoader(async (file) => ({ ok: true, json: async () => JSON.parse(readFileSync(path.join(ROOT, file), 'utf8')) }));
 /** @type {Map<string, ReturnType<typeof buildFootprintIndex>>} */
@@ -299,20 +358,39 @@ let tiledFinite = true;
 const named = {};
 /** @type {string[]} */
 const noShop = [];
+/** Venues the card shows nothing for (no building near them). @type {string[]} */
+const noCard = [];
+/** @type {number} */
+let withStreetCount = 0;
+/** @type {number} */
+let withLabelCount = 0;
+/** @type {number} */
+let cardWorst = 0;
+/** @type {number} */
+let cardVertices = 0;
 for (const venue of venues) {
   /** @type {{features: any[], files: string[]}} */
-  const near = await loadBuildingsNear(venue.lon, venue.lat, loadFile, 50);
+  const near = await loadBuildingsNear(venue.lon, venue.lat, loadFile, CARD_NEAR_METRES);
   /** @type {string} */
   const key = near.files.join('|');
   if (!tileSets.has(key)) tileSets.set(key, buildFootprintIndex({ type: 'FeatureCollection', features: near.features }));
+  /** @type {number} */
+  const t0 = performance.now();
   /** @type {ReturnType<typeof storefrontModel>} */
-  const built = storefrontModel(/** @type {ReturnType<typeof buildFootprintIndex>} */ (tileSets.get(key)), venue.lon, venue.lat);
+  const built = storefrontModel(/** @type {ReturnType<typeof buildFootprintIndex>} */ (tileSets.get(key)), venue.lon, venue.lat, CARD_RADIUS, streetsNear(venue.lon, venue.lat, CARD_RADIUS + 8));
+  cardWorst = Math.max(cardWorst, performance.now() - t0);
   /** @type {{all: number, model: number}} */
   const bucket = venue.dep === '75' ? tiled.paris : tiled.suburbs;
   bucket.all += 1;
   if (['n4055970029', 'n5173422552', 'n13063937101'].includes(venue.id)) named[venue.id] = Boolean(built);
-  if (!built) continue;
+  if (!built) {
+    noCard.push(venue.id);
+    continue;
+  }
   bucket.model += 1;
+  if (built.streets > 0) withStreetCount += 1;
+  if (built.labels.length > 0) withLabelCount += 1;
+  cardVertices = Math.max(cardVertices, built.count);
   if (key === PARIS_FILE) fromParisFile += 1;
   if (!built.positions.every(Number.isFinite)) tiledFinite = false;
   if (!built.kinds.includes(KIND.SHOP)) noShop.push(venue.id);
@@ -325,6 +403,46 @@ check('at most 5 tiled models lack a shop facade', noShop.length <= 5, true);
 check('Soya, Café Firmin (Antony) and Otto (Montreuil) get a model', named, { n4055970029: true, n5173422552: true, n13063937101: true });
 console.log(`  tiled models without a shop facade: ${noShop.length}${noShop.length ? ` (${noShop.slice(0, 5).join(', ')})` : ''}`);
 console.log(`  with the tiles: Paris ${tiled.paris.model} of ${tiled.paris.all}, inner ring ${tiled.suburbs.model} of ${tiled.suburbs.all}; ${tileSets.size} sets of files; ${fromParisFile} from the City of Paris file`);
+check('nearly every card draws streets around the building (at least 97 %)', withStreetCount >= (tiled.paris.model + tiled.suburbs.model) * 0.97, true);
+check('a venue without a building near it gets no model, so the page shows no card (at most 10 such venues)', [noCard.length <= 10, noCard.every((id) => {
+  /** @type {any} */
+  const venue = venues.find((v) => v.id === id);
+  return storefrontModel(buildFootprintIndex(null), venue.lon, venue.lat, CARD_RADIUS, []) === null;
+})], [true, true]);
+console.log(`  cards: ${tiled.paris.model + tiled.suburbs.model} of ${venues.length} venues; with streets ${withStreetCount}, with a street name ${withLabelCount}; no card: ${noCard.join(', ')}`);
+console.log(`  slowest card model ${round(cardWorst, 2)} ms; largest ${cardVertices} vertices`);
+
+// ---- the wiring of the card into the venue page (js/ui/storefront.js, js/ui/venue.js, js/ui/venue-real.js) ----
+/**
+ * Read a file of the app as text.
+ * @param {string} file Its path from the project folder.
+ * @returns {string} Its text.
+ */
+function source(file) {
+  return readFileSync(path.join(ROOT, file), 'utf8');
+}
+/** @type {string} */
+const ui = source('js/ui/storefront.js');
+/** @type {string} */
+const venueJs = source('js/ui/venue.js');
+/** @type {string} */
+const realJs = source('js/ui/venue-real.js');
+check('the page has an empty, hidden slot for the card right under the head, before the closure note', /\$\{headMarkup\(venue\)\}\s*<div class="venue-storefront" data-part="storefront" hidden><\/div>\s*<div data-part="closure">/.test(realJs), true);
+check('the card is mounted only after a model was built (no model, no card, no empty box)', ui.indexOf('if (!model || stale()) return;') > 0 && ui.indexOf('if (!model || stale()) return;') < ui.indexOf('mount(slot, html`'), true);
+check('no card for a new place, a venue without a place, or a device without WebGL', /venue\.source !== 'osm' \|\| !Number\.isFinite\(venue\.lon\) \|\| !Number\.isFinite\(venue\.lat\) \|\| !canDraw\(\)\) return;/.test(ui), true);
+check('a failed WebGL view takes the card away', /if \(!card\.view\) \{\s*glWorks = false;\s*hideStorefront\(\);/.test(ui), true);
+check('the renderer, the geometry and the building files load only when a venue page opens (no static import)', [/^import .*storefront-view\.js/m.test(ui), /^import .*\.\.\/storefront\.js/m.test(ui), /^import .*buildings\.js/m.test(ui), ui.includes("import('../storefront-view.js')")], [false, false, false, true]);
+check('the WebGL context is made only while the card is on screen', ui.includes('new IntersectionObserver') && /entry\.seen && !entry\.view\) void makeCardView/.test(ui), true);
+check('closing the venue gives the WebGL context back', /export function hideStorefront\(\) \{[\s\S]*?shown\.view\.dispose\(\)/.test(ui) && /function hide\(\) \{[\s\S]*?hideStorefront\(\);/.test(venueJs) && /function render\(\) \{[\s\S]*?hideStorefront\(\);/.test(venueJs), true);
+check('the full view is an overlay of its own (Back and Esc close it alone) that gives its context back', [/registerOverlay\('storefront', storefrontOverlay\)/.test(ui), /variant: 'full'/.test(ui), /onClose\(\) \{[\s\S]*?big\.view\.dispose\(\)/.test(ui)], [true, true, true]);
+check('the card is a button with a label, the full view\'s canvas an image with a text', [/<button class="sf-card" type="button" aria-label="\$\{t\('sf\.open'/.test(ui), /<canvas class="sf-big__canvas" tabindex="0" role="img" aria-label=/.test(ui)], [true, true]);
+check('the card is never over the map: it is not put on the map stage', [ui.includes("qs('.stage')"), ui.includes('.stage')], [false, false]);
+check('index.html loads the card\'s styles', source('index.html').includes('<link rel="stylesheet" href="css/storefront.css">'), true);
+/** @type {string[]} */
+const captions = ['zh', 'fr', 'en'].map((code) => i18n.tIn(/** @type {'zh' | 'fr' | 'en'} */ (code), 'sf.caption'));
+check('the caption, in three languages', captions, ['楼体 3D · 来自开放建筑数据，仅示意', 'Bâtiment en 3D · d’après des données ouvertes, à titre indicatif', 'Building in 3D · from open building data, for illustration only']);
+check('no 3D string calls the model a photo or says AI', ['zh', 'fr', 'en'].flatMap((code) => Object.entries(i18n.TABLES[/** @type {'zh' | 'fr' | 'en'} */ (code)]).filter(([key, text]) => key.startsWith('sf.') && /照片|实拍|photo|\bAI\b|\bIA\b|人工智能/i.test(String(text))).map(([key]) => `${code}:${key}`)), []);
+check('the legend has three keys', ['sf.legendShop', 'sf.legendContext', 'sf.legendStreet'].map((key) => i18n.tIn('zh', key)), ['这家店所在的楼', '周围的楼', '街道']);
 
 console.log(`${passed} passed, ${failed} failed`);
 if (failed) process.exitCode = 1;
