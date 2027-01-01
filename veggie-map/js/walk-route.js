@@ -677,6 +677,62 @@ export function walkRoute(from, to) {
 }
 
 /**
+ * List the straight street pieces of the walking network that come within some metres of a place (for the 3D view of
+ * a venue's building, js/ui/storefront.js): each piece's two ends and its street name ('' for a path without one).
+ * @param {number} lon Longitude of the place.
+ * @param {number} lat Latitude of the place.
+ * @param {number} metres How far around the place.
+ * @returns {Array<{a: [number, number], b: [number, number], name: string}>} The pieces, each once; none before the
+ *   network has loaded.
+ */
+export function streetsNear(lon, lat, metres) {
+  if (!net || !Number.isFinite(lon) || !Number.isFinite(lat)) return [];
+  /** @type {Net} */
+  const graph = net;
+  /** @type {{x: number, y: number}} */
+  const p = local(lon, lat);
+  /** @type {number} */
+  const dLon = metres / graph.kx;
+  /** @type {number} */
+  const dLat = metres / METRES_PER_DEGREE;
+  /** @type {Set<number>} */
+  const seen = new Set();
+  /** @type {Array<{a: [number, number], b: [number, number], name: string}>} */
+  const found = [];
+  for (/** @type {number} */ let col = Math.floor((lon - dLon) / CELL); col <= Math.floor((lon + dLon) / CELL); col += 1) {
+    for (/** @type {number} */ let row = Math.floor((lat - dLat) / CELL); row <= Math.floor((lat + dLat) / CELL); row += 1) {
+      for (const s of graph.grid.get(cellKey(col, row)) || []) {
+        if (seen.has(s)) continue;
+        seen.add(s);
+        /** @type {number} */
+        const a = graph.edgeA[s];
+        /** @type {number} */
+        const b = graph.edgeB[s];
+        /** @type {number} */
+        const dx = graph.x[b] - graph.x[a];
+        /** @type {number} */
+        const dy = graph.y[b] - graph.y[a];
+        /** @type {number} */
+        const span = dx * dx + dy * dy;
+        /** @type {number} */
+        const t = span > 0 ? Math.max(0, Math.min(1, ((p.x - graph.x[a]) * dx + (p.y - graph.y[a]) * dy) / span)) : 0;
+        if (Math.hypot(p.x - graph.x[a] - dx * t, p.y - graph.y[a] - dy * t) > metres) continue;
+        /** @type {number} */
+        let nameId = -1;
+        for (/** @type {number} */ let k = graph.first[a]; k < graph.first[a + 1]; k += 1) {
+          if (graph.to[k] === b) {
+            nameId = graph.street[k];
+            break;
+          }
+        }
+        found.push({ a: [graph.lon[a], graph.lat[a]], b: [graph.lon[b], graph.lat[b]], name: (nameId >= 0 && graph.names[nameId]) || '' });
+      }
+    }
+  }
+  return found;
+}
+
+/**
  * Tell whether the street network has loaded.
  * @returns {boolean} True once buildWalkNet() has built a graph.
  */

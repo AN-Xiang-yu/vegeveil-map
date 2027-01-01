@@ -13,6 +13,11 @@
  * in a soft green, and the ground floor of the one facade edge nearest to the venue's point in the accent green.
  * The real width of the shop front is not in the data; the facade edge is a segment of the simplified footprint.
  *
+ * Around it, so the model reads as a place: the street centre lines of the walking network (js/walk-route.js
+ * streetsNear, Ville de Paris and OpenStreetMap) drawn as flat ribbons on the base, a soft ground shadow under every
+ * block, a door on the shop facade at the point nearest the venue, and the names of the nearest streets as labels.
+ * Street widths are not in the data: a named street is drawn STREET_WIDTH wide, a path PATH_WIDTH.
+ *
  * Later real assets (a photo or a splat of the storefront) are named per venue in data/storefront.json; see
  * storefrontAsset().
  */
@@ -25,6 +30,10 @@ const METRES_PER_LON = 111320;
 export const FIND_METRES = 25;
 /** Neighbouring blocks within this distance of the venue's point are drawn as context; the base is cut here. @type {number} */
 export const CONTEXT_METRES = 40;
+/** Radius of the round base of the venue page's 3D card, in metres (the building tiles hold every block within 50 m of a venue). @type {number} */
+export const CARD_RADIUS = 46;
+/** The venue page's 3D card reads the footprints this far around a venue: its base and a margin (metres). @type {number} */
+export const CARD_NEAR_METRES = 56;
 /** Height of the ground floor in metres, as the dataset counts storeys (3 m each). @type {number} */
 export const FLOOR_METRES = 3;
 /** The dataset adds this much to every block for its roof. @type {number} */
@@ -37,14 +46,30 @@ const BASE_SIDES = 48;
 const CORNER_TURN = 0.35;
 /** A wall edge counts as part of the shop facade when both its ends lie this close to that facade edge, in metres. @type {number} */
 const FACADE_SNAP = 0.35;
+/** Width of a named street on the base, in metres (the real width is not in the data). @type {number} */
+export const STREET_WIDTH = 7;
+/** Width of an unnamed path on the base, in metres. @type {number} */
+export const PATH_WIDTH = 3;
+/** Sides of the round cap at each end of a street ribbon (so joined pieces meet without a notch). @type {number} */
+const CAP_SIDES = 8;
+/** Width and height of the door drawn on the shop facade, in metres. @type {[number, number]} */
+const DOOR_SIZE = [1.6, 2.4];
+/** The door stands this far out of the facade, so it is never lost in the wall, in metres. @type {number} */
+const DOOR_OUT = 0.08;
+/** At most this many street names are labelled. @type {number} */
+export const LABEL_MAX = 3;
+/** A street label sits this far along its street from the point nearest the venue, in metres (clear of the pin). @type {number} */
+const LABEL_ALONG = 14;
 
 /**
  * Material ids carried by every vertex of the mesh; the renderer gives each a colour.
  * GROUND: the round base. CONTEXT_WALL, CONTEXT_ROOF: neighbouring blocks. WALL, ROOF_BAND, ROOF: the venue's block.
  * FLOOR: the venue block's ground floor. SHOP: the ground floor of the facade edge nearest the venue's point.
- * @type {{GROUND: number, CONTEXT_WALL: number, CONTEXT_ROOF: number, WALL: number, ROOF_BAND: number, ROOF: number, FLOOR: number, SHOP: number}}
+ * STREET: a street or path on the base. SHADOW: the ground shadow of a block (its z is how high the point is lifted
+ * before the renderer slides it along the light; the shadow itself lies on the base). DOOR: the door on the shop facade.
+ * @type {{GROUND: number, CONTEXT_WALL: number, CONTEXT_ROOF: number, WALL: number, ROOF_BAND: number, ROOF: number, FLOOR: number, SHOP: number, STREET: number, SHADOW: number, DOOR: number}}
  */
-export const KIND = { GROUND: 0, CONTEXT_WALL: 1, CONTEXT_ROOF: 2, WALL: 3, ROOF_BAND: 4, ROOF: 5, FLOOR: 6, SHOP: 7 };
+export const KIND = { GROUND: 0, CONTEXT_WALL: 1, CONTEXT_ROOF: 2, WALL: 3, ROOF_BAND: 4, ROOF: 5, FLOOR: 6, SHOP: 7, STREET: 8, SHADOW: 9, DOOR: 10 };
 
 /**
  * @typedef {[number, number]} Pt A point: longitude and latitude, or x east and y north in metres.
@@ -56,11 +81,17 @@ export const KIND = { GROUND: 0, CONTEXT_WALL: 1, CONTEXT_ROOF: 2, WALL: 3, ROOF
  * @typedef {{item: Footprint, distance: number, inside: boolean}} Found The block of a venue and how far its point is from it.
  * @typedef {{ax: number, ay: number, bx: number, by: number, px: number, py: number, nx: number, ny: number, distance: number}} Facade
  *   The facade edge nearest a point, in local metres: its ends a and b, the nearest point p on it and the outward normal n.
- * @typedef {{positions: Float32Array, normals: Float32Array, kinds: Float32Array, count: number, contextFirst: number,
- *   lines: Float32Array, facade: Facade, height: number, radius: number}} StorefrontMesh
- *   Triangles (x east, y north, z up, in metres from the venue's point; counter-clockwise seen from outside), one
- *   material id per vertex, the first vertex of the neighbours (they come last: the base, then the venue's block, then
- *   the neighbours), the outline of the venue's block (pairs of points: roof edge and corners), the facade the shop is on, the venue block's height and the radius of the round base.
+ * @typedef {{a: Pt, b: Pt, name: string}} StreetPiece A straight piece of a street centre line, its ends in [lon, lat],
+ *   and the street's name ('' for a path without one).
+ * @typedef {{name: string, x: number, y: number}} StreetLabel Where a street's name is written, in local metres.
+ * @typedef {{positions: Float32Array, normals: Float32Array, kinds: Float32Array, count: number, streetFirst: number,
+ *   shadowFirst: number, blockFirst: number, contextFirst: number, lines: Float32Array, facade: Facade, door: {x: number, y: number},
+ *   height: number, radius: number, labels: StreetLabel[], streets: number}} StorefrontMesh
+ *   Triangles (x east, y north, z up, in metres from the venue's point; counter-clockwise seen from outside, the
+ *   shadows aside), one material id per vertex, in this order: the base, the streets (from streetFirst), the shadows
+ *   (from shadowFirst), the venue's block with its door (from blockFirst), the neighbours (from contextFirst); the
+ *   outline of the venue's block (pairs of points: roof edge and corners), the facade the shop is on, the foot of the
+ *   door, the venue block's height, the radius of the round base, the street labels and how many street pieces are drawn.
  * @typedef {{kind: 'photo' | 'splat', src: string, credit: string, licence: string}} StorefrontAsset A real asset of a storefront.
  */
 
@@ -719,6 +750,102 @@ class MeshWriter {
   }
 
   /**
+   * Add a flat ribbon on the base along a segment, with a round cap at each end, facing up.
+   * @param {Pt} a One end.
+   * @param {Pt} b The other end.
+   * @param {number} width Its width.
+   * @param {number} kind Its material.
+   * @returns {void}
+   */
+  ribbon(a, b, width, kind) {
+    /** @type {number} */
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (length < 0.01) return;
+    /** @type {number} */
+    const half = width / 2;
+    /** @type {number} */
+    const lx = (-(b[1] - a[1]) / length) * half;
+    /** @type {number} */
+    const ly = ((b[0] - a[0]) / length) * half;
+    /** @type {number[]} */
+    const up = [0, 0, 1];
+    this.triangle([a[0] - lx, a[1] - ly, 0], [b[0] - lx, b[1] - ly, 0], [b[0] + lx, b[1] + ly, 0], up, kind);
+    this.triangle([a[0] - lx, a[1] - ly, 0], [b[0] + lx, b[1] + ly, 0], [a[0] + lx, a[1] + ly, 0], up, kind);
+    for (const end of [a, b]) {
+      for (let i = 0; i < CAP_SIDES; i += 1) {
+        /** @type {number} */
+        const t0 = (i / CAP_SIDES) * Math.PI * 2;
+        /** @type {number} */
+        const t1 = ((i + 1) / CAP_SIDES) * Math.PI * 2;
+        this.triangle([end[0], end[1], 0], [end[0] + Math.cos(t0) * half, end[1] + Math.sin(t0) * half, 0], [end[0] + Math.cos(t1) * half, end[1] + Math.sin(t1) * half, 0], up, kind);
+      }
+    }
+  }
+
+  /**
+   * Add the ground shadow of a block: its footprint at lift 0 and at its height, and every wall edge between the
+   * two. The renderer slides each point along the light by its lift (the z written here) and lays it on the base, so
+   * together they cover the block's shadow; a stencil keeps the overlaps from darkening twice.
+   * @param {Poly} poly The block's polygon.
+   * @param {number} h Its height.
+   * @returns {void}
+   */
+  shadow(poly, h) {
+    /** @type {number[]} */
+    const up = [0, 0, 1];
+    this.cap(poly, 0, KIND.SHADOW);
+    this.cap(poly, h, KIND.SHADOW);
+    for (const ring of poly) {
+      for (let i = 0; i < ring.length; i += 1) {
+        /** @type {Pt} */
+        const a = ring[i];
+        /** @type {Pt} */
+        const b = ring[(i + 1) % ring.length];
+        this.triangle([a[0], a[1], 0], [b[0], b[1], 0], [b[0], b[1], h], up, KIND.SHADOW);
+        this.triangle([a[0], a[1], 0], [b[0], b[1], h], [a[0], a[1], h], up, KIND.SHADOW);
+      }
+    }
+  }
+
+  /**
+   * Add the door on the shop facade: a small panel standing just out of the wall at the point nearest the venue,
+   * kept inside the facade edge.
+   * @param {Facade} facade The shop facade.
+   * @param {number} floorTop Top of the ground floor.
+   * @returns {{x: number, y: number}} The foot of the door's middle, in metres.
+   */
+  door(facade, floorTop) {
+    /** @type {number} */
+    const length = Math.hypot(facade.bx - facade.ax, facade.by - facade.ay);
+    /** @type {number} */
+    const half = Math.min(DOOR_SIZE[0] / 2, length / 2);
+    /* along the wall, in the direction the walls are written (the outward normal on its right) */
+    /** @type {number} */
+    const ux = -facade.ny;
+    /** @type {number} */
+    const uy = facade.nx;
+    /** @type {number} */
+    const along = (facade.px - facade.ax) * ((facade.bx - facade.ax) / (length || 1)) + (facade.py - facade.ay) * ((facade.by - facade.ay) / (length || 1));
+    /** @type {number} */
+    const kept = Math.max(half, Math.min(length - half, along));
+    /** @type {number} */
+    const cx = facade.ax + ((facade.bx - facade.ax) / (length || 1)) * kept + facade.nx * DOOR_OUT;
+    /** @type {number} */
+    const cy = facade.ay + ((facade.by - facade.ay) / (length || 1)) * kept + facade.ny * DOOR_OUT;
+    /** @type {number} */
+    const top = Math.max(0.5, Math.min(DOOR_SIZE[1], floorTop - 0.3));
+    /** @type {number[]} */
+    const a = [cx - ux * half, cy - uy * half];
+    /** @type {number[]} */
+    const b = [cx + ux * half, cy + uy * half];
+    /** @type {number[]} */
+    const normal = [facade.nx, facade.ny, 0];
+    this.triangle([a[0], a[1], 0], [b[0], b[1], 0], [b[0], b[1], top], normal, KIND.DOOR);
+    this.triangle([a[0], a[1], 0], [b[0], b[1], top], [a[0], a[1], top], normal, KIND.DOOR);
+    return { x: cx, y: cy };
+  }
+
+  /**
    * Add a flat polygon at some height, facing up.
    * @param {Poly} poly The polygon.
    * @param {number} z Its height.
@@ -762,15 +889,89 @@ class MeshWriter {
 }
 
 /**
- * Build the 3D model of a venue's block and its neighbours, cut to a round base around the venue's point.
+ * Cut a segment to a circle around the origin.
+ * @param {Pt} a One end, in metres.
+ * @param {Pt} b The other end.
+ * @param {number} radius The circle's radius.
+ * @returns {[Pt, Pt] | null} The part inside the circle, or null when none is.
+ */
+export function clipSegment(a, b, radius) {
+  /** @type {number} */
+  const dx = b[0] - a[0];
+  /** @type {number} */
+  const dy = b[1] - a[1];
+  /** @type {number} */
+  const qa = dx * dx + dy * dy;
+  /** @type {number} */
+  const qb = 2 * (a[0] * dx + a[1] * dy);
+  /** @type {number} */
+  const qc = a[0] * a[0] + a[1] * a[1] - radius * radius;
+  if (qa < 1e-9) return null;
+  /** @type {number} */
+  const disc = qb * qb - 4 * qa * qc;
+  if (disc <= 0) return null;
+  /** @type {number} */
+  const root = Math.sqrt(disc);
+  /** @type {number} */
+  const t0 = Math.max(0, (-qb - root) / (2 * qa));
+  /** @type {number} */
+  const t1 = Math.min(1, (-qb + root) / (2 * qa));
+  if (t1 - t0 < 1e-6) return null;
+  return [[a[0] + dx * t0, a[1] + dy * t0], [a[0] + dx * t1, a[1] + dy * t1]];
+}
+
+/**
+ * Choose where the names of the streets nearest the venue are written: for each named street, the point on it
+ * nearest the venue, moved LABEL_ALONG metres along the street (towards its longer side), so the label stays clear of
+ * the shop's pin. The nearest streets come first, at most LABEL_MAX, one label per name.
+ * @param {Array<{a: Pt, b: Pt, name: string}>} pieces The street pieces on the base, in metres.
+ * @returns {StreetLabel[]} The labels.
+ */
+export function streetLabels(pieces) {
+  /** @type {Map<string, {distance: number, x: number, y: number}>} */
+  const best = new Map();
+  for (const piece of pieces) {
+    if (!piece.name) continue;
+    /** @type {{x: number, y: number, distance: number}} */
+    const near = nearestOnSegment(0, 0, piece.a[0], piece.a[1], piece.b[0], piece.b[1]);
+    /** @type {{distance: number, x: number, y: number} | undefined} */
+    const known = best.get(piece.name);
+    if (known && known.distance <= near.distance) continue;
+    /** @type {number} */
+    const length = Math.hypot(piece.b[0] - piece.a[0], piece.b[1] - piece.a[1]);
+    /** @type {number} */
+    const fromA = Math.hypot(near.x - piece.a[0], near.y - piece.a[1]);
+    /* along the longer side of the nearest point, as far as the piece allows */
+    /** @type {number} */
+    const toward = length - fromA >= fromA ? 1 : -1;
+    /** @type {number} */
+    const room = toward > 0 ? length - fromA : fromA;
+    /** @type {number} */
+    const step = Math.min(LABEL_ALONG, room * 0.85) * toward;
+    /** @type {number} */
+    const ux = length > 0 ? (piece.b[0] - piece.a[0]) / length : 0;
+    /** @type {number} */
+    const uy = length > 0 ? (piece.b[1] - piece.a[1]) / length : 0;
+    best.set(piece.name, { distance: near.distance, x: near.x + ux * step, y: near.y + uy * step });
+  }
+  return [...best.entries()]
+    .sort((p, q) => p[1].distance - q[1].distance)
+    .slice(0, LABEL_MAX)
+    .map(([name, spot]) => ({ name, x: spot.x, y: spot.y }));
+}
+
+/**
+ * Build the 3D model of a venue's block and its neighbours, cut to a round base around the venue's point, with the
+ * streets around, the ground shadows and the door.
  * @param {Footprint} target The venue's block.
  * @param {Footprint[]} neighbours Blocks near it (the target may be among them; it is skipped).
  * @param {number} lon Longitude of the venue.
  * @param {number} lat Latitude of the venue.
  * @param {number} [radius] Radius of the base in metres (CONTEXT_METRES).
+ * @param {StreetPiece[]} [streets] Street pieces near the venue (js/walk-route.js streetsNear); none by default.
  * @returns {StorefrontMesh | null} The model, or null when the block has no facade on the base.
  */
-export function buildStorefrontMesh(target, neighbours, lon, lat, radius = CONTEXT_METRES) {
+export function buildStorefrontMesh(target, neighbours, lon, lat, radius = CONTEXT_METRES, streets = []) {
   /** @type {Pt} */
   const origin = [lon, lat];
   /** @type {Poly[]} */
@@ -792,6 +993,46 @@ export function buildStorefrontMesh(target, neighbours, lon, lat, radius = CONTE
     mesh.triangle([0, 0, 0], [a[0], a[1], 0], [b[0], b[1], 0], [0, 0, 1], KIND.GROUND);
   }
 
+  /* the streets: the paths first, so a named street is drawn over a path that crosses it */
+  /** @type {number} */
+  const streetFirst = mesh.kinds.length;
+  /** @type {Array<{a: Pt, b: Pt, name: string}>} */
+  const pieces = [];
+  for (const piece of streets) {
+    if (!piece || !Array.isArray(piece.a) || !Array.isArray(piece.b)) continue;
+    /** @type {[Pt, Pt] | null} */
+    const cut = clipSegment(toLocal(piece.a[0], piece.a[1], origin), toLocal(piece.b[0], piece.b[1], origin), radius - 0.5);
+    if (cut && cut.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))) pieces.push({ a: cut[0], b: cut[1], name: typeof piece.name === 'string' ? piece.name : '' });
+  }
+  pieces.sort((p, q) => (p.name ? 1 : 0) - (q.name ? 1 : 0));
+  for (const piece of pieces) mesh.ribbon(piece.a, piece.b, piece.name ? STREET_WIDTH : PATH_WIDTH, KIND.STREET);
+
+  /** @type {Array<{poly: Poly, h: number}>} */
+  const others = [];
+  for (const item of neighbours) {
+    if (item === target) continue;
+    for (const poly of item.polys) {
+      /** @type {Poly | null} */
+      const cut = clipPoly(localPoly(poly, origin), clip);
+      if (cut) others.push({ poly: cut, h: item.h });
+    }
+  }
+  /** @type {Poly[]} */
+  const ownCut = [];
+  for (const poly of own) {
+    /** @type {Poly | null} */
+    const cut = clipPoly(poly, clip);
+    if (cut) ownCut.push(cut);
+  }
+
+  /* the ground shadows of every block */
+  /** @type {number} */
+  const shadowFirst = mesh.kinds.length;
+  for (const poly of ownCut) mesh.shadow(poly, target.h);
+  for (const other of others) mesh.shadow(other.poly, other.h);
+
+  /** @type {number} */
+  const blockFirst = mesh.kinds.length;
   /** @type {number} */
   const h = target.h;
   /** @type {number} */
@@ -804,29 +1045,22 @@ export function buildStorefrontMesh(target, neighbours, lon, lat, radius = CONTE
    */
   const onFacade = (a, b) => nearestOnSegment(a[0], a[1], facade.ax, facade.ay, facade.bx, facade.by).distance <= FACADE_SNAP
     && nearestOnSegment(b[0], b[1], facade.ax, facade.ay, facade.bx, facade.by).distance <= FACADE_SNAP;
-  for (const poly of own) {
-    /** @type {Poly | null} */
-    const cut = clipPoly(poly, clip);
-    if (!cut) continue;
+  for (const cut of ownCut) {
     mesh.walls(cut, 0, floorTop, (a, b) => (onFacade(a, b) ? KIND.SHOP : KIND.FLOOR));
     mesh.walls(cut, floorTop, bandLow, () => KIND.WALL);
     mesh.walls(cut, bandLow, h, () => KIND.ROOF_BAND);
     mesh.cap(cut, h, KIND.ROOF);
     mesh.outline(cut, h);
   }
+  /** @type {{x: number, y: number}} */
+  const door = mesh.door(facade, floorTop);
 
-  /* the neighbours come last, so the renderer can draw them see-through over the rest */
+  /* the neighbours come last, so the renderer can draw the ones in front of the shop see-through */
   /** @type {number} */
   const contextFirst = mesh.kinds.length;
-  for (const item of neighbours) {
-    if (item === target) continue;
-    for (const poly of item.polys) {
-      /** @type {Poly | null} */
-      const cut = clipPoly(localPoly(poly, origin), clip);
-      if (!cut) continue;
-      mesh.walls(cut, 0, item.h, () => KIND.CONTEXT_WALL);
-      mesh.cap(cut, item.h, KIND.CONTEXT_ROOF);
-    }
+  for (const other of others) {
+    mesh.walls(other.poly, 0, other.h, () => KIND.CONTEXT_WALL);
+    mesh.cap(other.poly, other.h, KIND.CONTEXT_ROOF);
   }
 
   return {
@@ -834,11 +1068,17 @@ export function buildStorefrontMesh(target, neighbours, lon, lat, radius = CONTE
     normals: new Float32Array(mesh.normals),
     kinds: new Float32Array(mesh.kinds),
     count: mesh.kinds.length,
+    streetFirst,
+    shadowFirst,
+    blockFirst,
     contextFirst,
     lines: new Float32Array(mesh.lines),
     facade,
+    door,
     height: h,
     radius,
+    labels: streetLabels(pieces),
+    streets: pieces.length,
   };
 }
 
@@ -847,14 +1087,16 @@ export function buildStorefrontMesh(target, neighbours, lon, lat, radius = CONTE
  * @param {FootprintIndex} index The index.
  * @param {number} lon Longitude of the venue.
  * @param {number} lat Latitude of the venue.
+ * @param {number} [radius] Radius of the base in metres (CONTEXT_METRES).
+ * @param {StreetPiece[]} [streets] Street pieces near the venue; none by default.
  * @returns {StorefrontMesh | null} The model, or null when no block is within FIND_METRES of the venue.
  */
-export function storefrontModel(index, lon, lat) {
+export function storefrontModel(index, lon, lat, radius = CONTEXT_METRES, streets = []) {
   if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
   /** @type {Found | null} */
   const found = findFootprint(index, lon, lat);
   if (!found) return null;
-  return buildStorefrontMesh(found.item, footprintsNear(index, lon, lat, CONTEXT_METRES), lon, lat);
+  return buildStorefrontMesh(found.item, footprintsNear(index, lon, lat, radius), lon, lat, radius, streets);
 }
 
 /**

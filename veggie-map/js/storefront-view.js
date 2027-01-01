@@ -1,52 +1,67 @@
 /**
- * A tiny WebGL 1 renderer for the building model of js/storefront.js: two draw calls of flat-shaded triangles (the
- * neighbours see-through over the rest), a soft light from the camera's upper left, a faint rim light for the jelly look and a round base that fades out at its edge.
- * The camera orbits the venue's point; it sways slowly around the shop's facade unless motion is reduced, and a drag
- * (or the arrow keys) turns it. It draws only while started and only when something changed, at most about 30 times
- * a second, and gives its GPU memory back on dispose().
+ * A tiny WebGL 1 renderer for the building model of js/storefront.js, in the light jelly look: the round base and the
+ * streets flat on it, soft ground shadows (a stencil keeps overlaps from darkening twice), the venue's block in the
+ * brand green with its door, the neighbours in soft white with rows of windows, and the neighbours that stand between
+ * the camera and the shop faded to see-through so they never hide it. One light for everything, fixed in the scene
+ * at the camera's upper left as the view starts.
+ * The camera orbits the shop's door; it sways slowly unless motion is reduced, and turn() and zoom() move it by hand
+ * (reset() brings it back). It draws only while started and only when something changed, at most about 30 times a
+ * second, tells the page after every frame where the pin and the street labels are, and gives its GPU memory back on
+ * dispose().
  */
 import { KIND } from './storefront.js';
 
 /**
  * @typedef {import('./storefront.js').StorefrontMesh} StorefrontMesh
  * @typedef {[number, number, number]} Rgb A colour, each channel 0..1.
- * @typedef {{ground: Rgb, context: Rgb, contextRoof: Rgb, wall: Rgb, roofBand: Rgb, roof: Rgb, floor: Rgb, shop: Rgb,
- *   outline: Rgb}} Palette
+ * @typedef {{ground: Rgb, street: Rgb, context: Rgb, contextRoof: Rgb, contextGlass: Rgb, wall: Rgb, roofBand: Rgb,
+ *   roof: Rgb, floor: Rgb, shop: Rgb, glass: Rgb, door: Rgb, outline: Rgb, shadow: Rgb}} Palette
  * @typedef {{x: number, y: number, facing: number}} PinSpot Where the shop's pin is on the canvas, in CSS pixels, and
  *   how much its facade faces the camera (-1..1).
- * @typedef {{fit: number, sway: boolean, frameGap: number, swings: number, onFrame?: (pin: PinSpot) => void}} ViewOptions
- *   fit is the radius in metres the camera frames; sway turns the slow automatic swing on; frameGap is the shortest
+ * @typedef {{x: number, y: number, visible: boolean}} ScreenSpot A point on the canvas in CSS pixels, and whether it
+ *   is in front of the camera and on the canvas.
+ * @typedef {{pin: PinSpot, labels: ScreenSpot[]}} Frame Where the pin and each street label of the mesh are drawn.
+ * @typedef {{fit: number, sway: boolean, frameGap: number, swings: number, onFrame?: (frame: Frame) => void}} ViewOptions
+ *   fit is the largest radius in metres the camera frames (a low building is framed closer); sway turns the slow automatic swing on; frameGap is the shortest
  *   time between two frames of the swing in ms; swings is how many swings there and back it makes before it rests
- *   (Infinity for no end; a drag starts the count again); onFrame hears where the pin is after every frame.
+ *   (Infinity for no end; a drag starts the count again); onFrame hears where the pin and the labels are after every frame.
  * @typedef {{setMesh: (mesh: StorefrontMesh) => void, setPalette: (palette: Palette) => void, start: () => void,
- *   stop: () => void, resize: () => void, turn: (yaw: number, pitch: number) => void, dispose: () => void,
- *   frameMs: () => number}} ModelView
+ *   stop: () => void, resize: () => void, turn: (yaw: number, pitch: number) => void, zoom: (factor: number) => void,
+ *   reset: () => void, dispose: () => void, frameMs: () => number}} ModelView
  */
 
 /** Field of view of the camera, in radians. @type {number} */
 const FOV = (30 * Math.PI) / 180;
 /** Lowest and highest camera pitch, in radians above the ground. @type {[number, number]} */
-const PITCH_RANGE = [(12 * Math.PI) / 180, (72 * Math.PI) / 180];
+const PITCH_RANGE = [(14 * Math.PI) / 180, (80 * Math.PI) / 180];
 /** Starting pitch. @type {number} */
-const PITCH_START = (46 * Math.PI) / 180;
+const PITCH_START = (47 * Math.PI) / 180;
+/** Smallest and largest zoom (1 frames the fit radius). @type {[number, number]} */
+const ZOOM_RANGE = [0.6, 2.6];
 /** The camera starts this far round from straight in front of the shop, in radians, for a three-quarter view. @type {number} */
-const YAW_OFFSET = (22 * Math.PI) / 180;
+const YAW_OFFSET = (24 * Math.PI) / 180;
 /** Half the width of the automatic swing, in radians. @type {number} */
-const SWAY_WIDTH = (34 * Math.PI) / 180;
+const SWAY_WIDTH = (30 * Math.PI) / 180;
 /** Seconds of one full swing there and back. @type {number} */
-const SWAY_PERIOD = 26;
+const SWAY_PERIOD = 24;
 /** After a drag the swing waits this long before it starts again, in ms. @type {number} */
 const SWAY_REST = 3500;
-/** How see-through the neighbouring blocks are drawn (1 = solid). @type {number} */
-const CONTEXT_ALPHA = 0.4;
-/** How strongly the outline of the venue's block is drawn (1 = solid). @type {number} */
-const OUTLINE_ALPHA = 0.55;
 /** Material id of the outline's vertices (after the ids of js/storefront.js KIND). @type {number} */
-const OUTLINE = 8;
-/** The light comes from the camera's upper left: this many radians to the left of it, seen from above. @type {number} */
-const LIGHT_TURN = 0.7;
+const OUTLINE = 11;
+/** Number of colours in the colour uniform (one per material id). @type {number} */
+const COLOURS = 12;
+/** The light comes from the camera's upper left as the view starts: this many radians to the left of it, seen from above. @type {number} */
+const LIGHT_TURN = 0.75;
 /** How high the light stands: the up part of its direction (the rest lies flat). @type {number} */
-const LIGHT_UP = 0.83;
+const LIGHT_UP = 0.8;
+/** Shadows are this share of the length the light would cast, so they stay short and soft. @type {number} */
+const SHADOW_LENGTH = 0.55;
+/** How dark a shadow is (0..1). @type {number} */
+const SHADOW_STRENGTH = 0.12;
+/** How strongly the outline of the venue's block is drawn (1 = solid). @type {number} */
+const OUTLINE_ALPHA = 0.7;
+/** Draw passes, as the fragment shader reads them. @type {{SOLID: number, GHOST: number, FLAT: number, SHADOW: number, LINE: number}} */
+const PASS = { SOLID: 0, GHOST: 1, FLAT: 2, SHADOW: 3, LINE: 4 };
 
 /** @type {string} */
 const VERTEX_SHADER = `
@@ -54,56 +69,95 @@ attribute vec3 aPosition;
 attribute vec3 aNormal;
 attribute float aKind;
 uniform mat4 uViewProj;
-uniform vec3 uColors[9];
+uniform vec3 uColors[${COLOURS}];
+uniform vec2 uShadowDir;
 varying vec3 vColor;
 varying vec3 vNormal;
 varying vec3 vWorld;
-varying float vGround;
-varying float vContext;
-varying float vOutline;
+varying float vKind;
 void main() {
   int kind = int(aKind + 0.5);
   vec3 color = uColors[0];
-  for (int i = 1; i < 9; i++) {
+  for (int i = 1; i < ${COLOURS}; i++) {
     if (i == kind) color = uColors[i];
   }
+  vec3 p = aPosition;
+  if (kind == ${KIND.SHADOW}) p = vec3(aPosition.xy + uShadowDir * aPosition.z, 0.0);
   vColor = color;
   vNormal = aNormal;
-  vWorld = aPosition;
-  vGround = kind == 0 ? 1.0 : 0.0;
-  vContext = kind == 1 || kind == 2 ? 1.0 : 0.0;
-  vOutline = kind == 8 ? 1.0 : 0.0;
-  gl_Position = uViewProj * vec4(aPosition, 1.0);
+  vWorld = p;
+  vKind = float(kind);
+  gl_Position = uViewProj * vec4(p, 1.0);
 }`;
 
 /** @type {string} */
 const FRAGMENT_SHADER = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 uniform vec3 uLight;
 uniform vec3 uEye;
 uniform float uRadius;
-uniform float uContextAlpha;
-uniform float uOutlineAlpha;
+uniform float uPass;
+uniform vec2 uFocus;
+uniform vec2 uView2;
+uniform vec3 uGlass;
+uniform vec3 uContextGlass;
+uniform vec3 uShadowColor;
+uniform vec3 uColors0;
 varying vec3 vColor;
 varying vec3 vNormal;
 varying vec3 vWorld;
-varying float vGround;
-varying float vContext;
-varying float vOutline;
+varying float vKind;
+float band(float x, float a, float b) {
+  return smoothstep(a - 0.03, a + 0.03, x) * (1.0 - smoothstep(b - 0.03, b + 0.03, x));
+}
 void main() {
-  if (vOutline > 0.5) {
-    gl_FragColor = vec4(vColor * uOutlineAlpha, uOutlineAlpha);
+  int kind = int(vKind + 0.5);
+  float edge = 1.0 - smoothstep(0.76, 1.0, length(vWorld.xy) / uRadius);
+  if (uPass > 3.5) {
+    gl_FragColor = vec4(vColor * ${OUTLINE_ALPHA.toFixed(2)}, ${OUTLINE_ALPHA.toFixed(2)});
     return;
   }
+  if (uPass > 2.5) {
+    float a = ${SHADOW_STRENGTH.toFixed(3)} * edge;
+    gl_FragColor = vec4(uShadowColor * a, a);
+    return;
+  }
+  if (uPass > 1.5) {
+    gl_FragColor = vec4(vColor * edge, edge);
+    return;
+  }
+  bool context = kind == ${KIND.CONTEXT_WALL} || kind == ${KIND.CONTEXT_ROOF};
+  float ghost = 0.0;
+  if (context) {
+    vec2 rel = vWorld.xy - uFocus;
+    float ahead = dot(rel, uView2);
+    float side = abs(dot(rel, vec2(-uView2.y, uView2.x)));
+    ghost = smoothstep(0.8, 6.0, ahead) * (1.0 - smoothstep(14.0, 22.0, side));
+  }
+  if (uPass < 0.5 && ghost > 0.01) discard;
+  if (uPass > 0.5 && (!context || ghost <= 0.01)) discard;
   vec3 n = normalize(vNormal);
-  float diffuse = max(dot(n, normalize(uLight)), 0.0);
+  vec3 color = vColor;
+  if (abs(n.z) < 0.5 && kind != ${KIND.DOOR} && kind != ${KIND.ROOF_BAND}) {
+    float u = dot(vWorld.xy, vec2(-n.y, n.x));
+    float w = 0.0;
+    if (kind == ${KIND.SHOP}) w = band(fract(u / 2.6), 0.07, 0.93) * band(vWorld.z, 0.45, 2.55);
+    else w = band(fract(u / 3.1), 0.28, 0.72) * band(fract(vWorld.z / 3.0), 0.3, 0.8) * step(3.0, vWorld.z);
+    color = mix(color, context ? uContextGlass : uGlass, w * (context ? 0.5 : 0.8));
+  }
+  float diffuse = max(dot(n, uLight), 0.0);
   vec3 toEye = normalize(uEye - vWorld);
   float rim = pow(1.0 - max(dot(n, toEye), 0.0), 3.0);
-  vec3 color = vColor * (0.7 + 0.34 * diffuse) + vec3(rim * 0.12);
-  if (vGround < 0.5 && n.z < 0.5) color *= mix(0.86, 1.0, smoothstep(0.0, 5.0, vWorld.z));
-  float alpha = 1.0;
-  if (vGround > 0.5) alpha = 1.0 - smoothstep(0.72, 1.0, length(vWorld.xy) / uRadius);
-  if (vContext > 0.5) alpha = uContextAlpha * (1.0 - 0.5 * smoothstep(0.75, 1.0, length(vWorld.xy) / uRadius));
+  color = color * (context ? 0.84 + 0.18 * diffuse : 0.76 + 0.3 * diffuse) + vec3(rim * 0.1);
+  if (abs(n.z) < 0.5) color *= mix(context ? 0.9 : 0.86, 1.0, smoothstep(0.0, 4.0, vWorld.z));
+  /* the neighbours farther from the shop melt a little into the base, so the eye stays on the shop */
+  if (context) color = mix(color, uColors0, 0.4 * smoothstep(14.0, 40.0, length(vWorld.xy - uFocus)));
+  float alpha = 1.0 - 0.72 * ghost;
+  if (context) alpha *= 1.0 - 0.45 * smoothstep(0.8, 1.0, length(vWorld.xy) / uRadius);
   gl_FragColor = vec4(min(color, vec3(1.0)) * alpha, alpha);
 }`;
 
@@ -189,6 +243,27 @@ export function lookAt(eye, target) {
 }
 
 /**
+ * Find the middle of the venue's block, seen from above: the mean of its roof corners (the base when it has no roof).
+ * @param {StorefrontMesh} mesh The model.
+ * @returns {[number, number]} x and y in metres.
+ */
+export function blockCentre(mesh) {
+  /** @type {number} */
+  let x = 0;
+  /** @type {number} */
+  let y = 0;
+  /** @type {number} */
+  let n = 0;
+  for (let i = mesh.blockFirst; i < mesh.contextFirst; i += 1) {
+    if (mesh.kinds[i] !== KIND.ROOF) continue;
+    x += mesh.positions[i * 3];
+    y += mesh.positions[i * 3 + 1];
+    n += 1;
+  }
+  return n ? [x / n, y / n] : [mesh.door.x, mesh.door.y];
+}
+
+/**
  * Compile one shader.
  * @param {WebGLRenderingContext} gl The context.
  * @param {number} type gl.VERTEX_SHADER or gl.FRAGMENT_SHADER.
@@ -210,12 +285,12 @@ function compile(gl, type, source) {
  * Start a model view on a canvas. Nothing is drawn until setMesh() and start().
  * @param {HTMLCanvasElement} canvas The canvas; its CSS size sets the drawing size.
  * @param {Palette} palette The colours.
- * @param {ViewOptions} options Framing, swing and the pin callback.
+ * @param {ViewOptions} options Framing, swing and the frame callback.
  * @returns {ModelView | null} The view, or null when WebGL is not available.
  */
 export function createModelView(canvas, palette, options) {
   /** @type {WebGLRenderingContext | null} */
-  const gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'low-power', preserveDrawingBuffer: false });
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true, stencil: true, powerPreference: 'low-power', preserveDrawingBuffer: false });
   if (!gl) return null;
   /** @type {WebGLShader | null} */
   const vs = compile(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
@@ -230,31 +305,32 @@ export function createModelView(canvas, palette, options) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
   /** @type {WebGLBuffer | null} */
   const buffer = gl.createBuffer();
+  /** @type {boolean} */
+  const stencil = Boolean((gl.getContextAttributes() || {}).stencil);
   /** @type {number} */
   const aPosition = gl.getAttribLocation(program, 'aPosition');
   /** @type {number} */
   const aNormal = gl.getAttribLocation(program, 'aNormal');
   /** @type {number} */
   const aKind = gl.getAttribLocation(program, 'aKind');
-  /** @type {WebGLUniformLocation | null} */
-  const uViewProj = gl.getUniformLocation(program, 'uViewProj');
-  /** @type {WebGLUniformLocation | null} */
-  const uColors = gl.getUniformLocation(program, 'uColors');
-  /** @type {WebGLUniformLocation | null} */
-  const uLight = gl.getUniformLocation(program, 'uLight');
-  /** @type {WebGLUniformLocation | null} */
-  const uEye = gl.getUniformLocation(program, 'uEye');
-  /** @type {WebGLUniformLocation | null} */
-  const uRadius = gl.getUniformLocation(program, 'uRadius');
-  /** @type {WebGLUniformLocation | null} */
-  const uContextAlpha = gl.getUniformLocation(program, 'uContextAlpha');
-  /** @type {WebGLUniformLocation | null} */
-  const uOutlineAlpha = gl.getUniformLocation(program, 'uOutlineAlpha');
+  /**
+   * Find a uniform of the program.
+   * @type {(name: string) => WebGLUniformLocation | null}
+   */
+  const uniform = (name) => gl.getUniformLocation(program, name);
+  /** @type {Record<string, WebGLUniformLocation | null>} */
+  const u = {};
+  for (const name of ['uViewProj', 'uColors', 'uShadowDir', 'uLight', 'uEye', 'uRadius', 'uPass', 'uFocus', 'uView2', 'uGlass', 'uContextGlass', 'uShadowColor', 'uColors0']) u[name] = uniform(name);
 
-  /** @type {{mesh: StorefrontMesh | null, count: number, colors: Float32Array, yaw: number, base: number, pitch: number,
-   *   running: boolean, raf: number, last: number, dirty: boolean, heldUntil: number, swayStart: number, width: number,
-   *   height: number, frameMs: number, lost: boolean, lineCount: number}} */
-  const view = { mesh: null, count: 0, colors: new Float32Array(27), lineCount: 0, yaw: 0, base: 0, pitch: PITCH_START, running: false, raf: 0, last: 0, dirty: true, heldUntil: 0, swayStart: 0, width: 0, height: 0, frameMs: 0, lost: false };
+  /** @type {{mesh: StorefrontMesh | null, colors: Float32Array, glass: Rgb, contextGlass: Rgb, shadowColor: Rgb,
+   *   yaw: number, start: number, base: number, pitch: number, zoom: number, light: Rgb, running: boolean, raf: number,
+   *   last: number, dirty: boolean, heldUntil: number, swayStart: number, width: number, height: number,
+   *   frameMs: number, lost: boolean, lineCount: number, centre: [number, number]}} */
+  const view = {
+    mesh: null, colors: new Float32Array(COLOURS * 3), glass: [1, 1, 1], contextGlass: [1, 1, 1], shadowColor: [0, 0, 0], lineCount: 0,
+    yaw: 0, start: 0, base: 0, pitch: PITCH_START, zoom: 1, light: [0, 0, 1], running: false, raf: 0, last: 0, dirty: true,
+    heldUntil: 0, swayStart: 0, width: 0, height: 0, frameMs: 0, lost: false, centre: [0, 0],
+  };
 
   /**
    * Put a palette into the colour uniform, one colour per material id.
@@ -272,20 +348,26 @@ export function createModelView(canvas, palette, options) {
     byKind[KIND.ROOF] = next.roof;
     byKind[KIND.FLOOR] = next.floor;
     byKind[KIND.SHOP] = next.shop;
+    byKind[KIND.STREET] = next.street;
+    byKind[KIND.SHADOW] = next.shadow;
+    byKind[KIND.DOOR] = next.door;
     byKind[OUTLINE] = next.outline;
     byKind.forEach((rgb, i) => view.colors.set(rgb, i * 3));
+    view.glass = next.glass;
+    view.contextGlass = next.contextGlass;
+    view.shadowColor = next.shadow;
     view.dirty = true;
     wake();
   }
 
   /**
-   * Load a model into the GPU and aim the camera at its shop facade.
+   * Load a model into the GPU, aim the camera at its shop door and fix the light at the camera's upper left.
    * @param {StorefrontMesh} mesh The model.
    * @returns {void}
    */
   function setMesh(mesh) {
     if (view.lost) return;
-    /** @type {Float32Array} */
+    /** @type {number} */
     const lineCount = mesh.lines.length / 3;
     /** @type {Float32Array} */
     const data = new Float32Array((mesh.count + lineCount) * 7);
@@ -305,11 +387,25 @@ export function createModelView(canvas, palette, options) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     view.mesh = mesh;
-    view.count = mesh.count;
     view.lineCount = lineCount;
-    view.base = Math.atan2(mesh.facade.ny, mesh.facade.nx) + YAW_OFFSET;
-    view.yaw = view.base;
+    view.centre = blockCentre(mesh);
+    view.start = Math.atan2(mesh.facade.ny, mesh.facade.nx) + YAW_OFFSET;
+    /** @type {number} */
+    const flat = Math.sqrt(1 - LIGHT_UP * LIGHT_UP);
+    view.light = [Math.cos(view.start - LIGHT_TURN) * flat, Math.sin(view.start - LIGHT_TURN) * flat, LIGHT_UP];
+    home();
+  }
+
+  /**
+   * Put the camera back where a new model starts: in front of the shop, at the starting pitch and zoom.
+   * @returns {void}
+   */
+  function home() {
+    view.base = view.start;
+    view.yaw = view.start;
     view.pitch = PITCH_START;
+    view.zoom = 1;
+    view.heldUntil = 0;
     view.swayStart = performance.now();
     view.dirty = true;
     wake();
@@ -336,48 +432,43 @@ export function createModelView(canvas, palette, options) {
   }
 
   /**
-   * Work out the camera: its eye point, the point it looks at and the matrix of both with the projection.
+   * Work out the camera: its eye point and the matrix of the view with the projection.
    * @returns {{eye: Rgb, viewProj: Float32Array}} The camera.
    */
   function camera() {
     /** @type {StorefrontMesh} */
     const mesh = /** @type {StorefrontMesh} */ (view.mesh);
     /** @type {number} */
-    const tall = Math.min(mesh.height, 36);
+    const tall = Math.min(mesh.height, 30);
     /** @type {Rgb} */
-    const target = [mesh.facade.px * 0.35, mesh.facade.py * 0.35, tall * 0.4];
+    const target = [(mesh.door.x + view.centre[0]) / 2, (mesh.door.y + view.centre[1]) / 2, tall * 0.4];
     /** @type {number} */
     const aspect = view.width / view.height;
     /** @type {number} */
-    const sphere = Math.hypot(options.fit, tall * 0.6);
+    /* a low building is framed closer than a tall one, so it never looks lost among its neighbours */
     /** @type {number} */
-    const distance = sphere / Math.sin((FOV * Math.min(1, aspect)) / 2);
+    const fit = Math.min(options.fit, 12 + tall * 0.8);
+    /** @type {number} */
+    const sphere = Math.hypot(fit, tall * 0.5);
+    /** @type {number} */
+    const distance = sphere / Math.sin((FOV * Math.min(1, aspect)) / 2) / view.zoom;
     /** @type {Rgb} */
     const eye = [
       target[0] + Math.cos(view.yaw) * Math.cos(view.pitch) * distance,
       target[1] + Math.sin(view.yaw) * Math.cos(view.pitch) * distance,
       target[2] + Math.sin(view.pitch) * distance,
     ];
-    return { eye, viewProj: multiply(perspective(FOV, aspect, distance * 0.2, distance * 3), lookAt(eye, target)) };
+    /* everything drawn lies within this distance of the target: the base's radius and the tallest block */
+    /** @type {number} */
+    const scene = Math.hypot(mesh.radius, Math.max(mesh.height, 60));
+    return { eye, viewProj: multiply(perspective(FOV, aspect, Math.max(0.5, distance - scene), distance + scene), lookAt(eye, target)) };
   }
 
   /**
-   * Draw one frame and tell the page where the pin is.
+   * Bind the buffer and its three attributes.
    * @returns {void}
    */
-  function draw() {
-    if (!view.mesh || view.lost || !view.width) return;
-    /** @type {number} */
-    const t0 = performance.now();
-    /** @type {{eye: Rgb, viewProj: Float32Array}} */
-    const cam = camera();
-    gl.viewport(0, 0, view.width, view.height);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.useProgram(program);
+  function bindAttributes() {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.enableVertexAttribArray(aPosition);
     gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 28, 0);
@@ -385,36 +476,108 @@ export function createModelView(canvas, palette, options) {
     gl.vertexAttribPointer(aNormal, 3, gl.FLOAT, false, 28, 12);
     gl.enableVertexAttribArray(aKind);
     gl.vertexAttribPointer(aKind, 1, gl.FLOAT, false, 28, 24);
-    gl.uniformMatrix4fv(uViewProj, false, cam.viewProj);
-    gl.uniform3fv(uColors, view.colors);
-    /** @type {number} */
-    const flat = Math.sqrt(1 - LIGHT_UP * LIGHT_UP);
-    gl.uniform3fv(uLight, [Math.cos(view.yaw - LIGHT_TURN) * flat, Math.sin(view.yaw - LIGHT_TURN) * flat, LIGHT_UP]);
-    gl.uniform3fv(uEye, cam.eye);
-    gl.uniform1f(uRadius, view.mesh.radius);
-    gl.uniform1f(uContextAlpha, CONTEXT_ALPHA);
-    gl.enable(gl.CULL_FACE);
-    gl.cullFace(gl.BACK);
-    /* the base and the venue's block solid, then the neighbours see-through over them (no depth writes, so a
-       neighbour in front lets the venue show through and one behind it is hidden by it) */
-    gl.uniform1f(uOutlineAlpha, OUTLINE_ALPHA);
-    gl.depthMask(true);
-    /* the faces sit a hair behind the outline, so the outline on their edges is not lost to them */
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(1, 1);
-    gl.drawArrays(gl.TRIANGLES, 0, view.mesh.contextFirst);
-    gl.disable(gl.POLYGON_OFFSET_FILL);
-    if (view.lineCount) gl.drawArrays(gl.LINES, view.count, view.lineCount);
-    gl.depthMask(false);
-    if (view.count > view.mesh.contextFirst) gl.drawArrays(gl.TRIANGLES, view.mesh.contextFirst, view.count - view.mesh.contextFirst);
-    gl.depthMask(true);
-    view.dirty = false;
-    view.frameMs = performance.now() - t0;
-    if (options.onFrame) options.onFrame(pinSpot(cam));
   }
 
   /**
-   * Project the shop's pin point (just out from the facade, at the top of the ground floor) onto the canvas.
+   * Draw one frame, pass by pass, and tell the page where the pin and the labels are.
+   * @returns {void}
+   */
+  function draw() {
+    if (!view.mesh || view.lost || !view.width) return;
+    /** @type {StorefrontMesh} */
+    const mesh = view.mesh;
+    /** @type {number} */
+    const t0 = performance.now();
+    /** @type {{eye: Rgb, viewProj: Float32Array}} */
+    const cam = camera();
+    gl.viewport(0, 0, view.width, view.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clearStencil(0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    gl.useProgram(program);
+    bindAttributes();
+    gl.uniformMatrix4fv(u.uViewProj, false, cam.viewProj);
+    gl.uniform3fv(u.uColors, view.colors);
+    gl.uniform3fv(u.uLight, view.light);
+    gl.uniform2f(u.uShadowDir, (-view.light[0] / view.light[2]) * SHADOW_LENGTH, (-view.light[1] / view.light[2]) * SHADOW_LENGTH);
+    gl.uniform3fv(u.uEye, cam.eye);
+    gl.uniform1f(u.uRadius, mesh.radius);
+    gl.uniform2f(u.uFocus, mesh.door.x, mesh.door.y);
+    gl.uniform2f(u.uView2, Math.cos(view.yaw), Math.sin(view.yaw));
+    gl.uniform3fv(u.uGlass, view.glass);
+    gl.uniform3fv(u.uContextGlass, view.contextGlass);
+    gl.uniform3fv(u.uShadowColor, view.shadowColor);
+    gl.uniform3fv(u.uColors0, view.colors.subarray(0, 3));
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    /* the base and the streets, flat, in the order they were written */
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.uniform1f(u.uPass, PASS.FLAT);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.shadowFirst);
+
+    /* the shadows: each pixel darkened once, however many shadow pieces cover it */
+    if (mesh.blockFirst > mesh.shadowFirst) {
+      if (stencil) {
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilFunc(gl.EQUAL, 0, 0xff);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+      }
+      gl.uniform1f(u.uPass, PASS.SHADOW);
+      gl.drawArrays(gl.TRIANGLES, mesh.shadowFirst, mesh.blockFirst - mesh.shadowFirst);
+      if (stencil) gl.disable(gl.STENCIL_TEST);
+    }
+
+    /* the blocks, solid; the faces sit a hair behind the outline, so the outline on their edges is not lost */
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1, 1);
+    gl.uniform1f(u.uPass, PASS.SOLID);
+    gl.drawArrays(gl.TRIANGLES, mesh.blockFirst, mesh.count - mesh.blockFirst);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    if (view.lineCount) {
+      gl.uniform1f(u.uPass, PASS.LINE);
+      gl.drawArrays(gl.LINES, mesh.count, view.lineCount);
+    }
+
+    /* the neighbours in front of the shop, see-through, without depth writes */
+    if (mesh.count > mesh.contextFirst) {
+      gl.depthMask(false);
+      gl.uniform1f(u.uPass, PASS.GHOST);
+      gl.drawArrays(gl.TRIANGLES, mesh.contextFirst, mesh.count - mesh.contextFirst);
+      gl.depthMask(true);
+    }
+    view.dirty = false;
+    view.frameMs = performance.now() - t0;
+    if (options.onFrame) options.onFrame({ pin: pinSpot(cam), labels: mesh.labels.map((label) => project(cam, [label.x, label.y, 0.3])) });
+  }
+
+  /**
+   * Project a point of the model onto the canvas.
+   * @param {{eye: Rgb, viewProj: Float32Array}} cam The camera of this frame.
+   * @param {Rgb} p The point, in metres.
+   * @returns {ScreenSpot} Its place in CSS pixels, and whether it is seen.
+   */
+  function project(cam, p) {
+    /** @type {Float32Array} */
+    const m = cam.viewProj;
+    /** @type {number} */
+    const w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+    if (w <= 0) return { x: 0, y: 0, visible: false };
+    /** @type {number} */
+    const x = (m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w;
+    /** @type {number} */
+    const y = (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w;
+    /* the lower part of the canvas holds the legend and the upper right corner a button: no label there */
+    return { x: ((x + 1) / 2) * canvas.clientWidth, y: ((1 - y) / 2) * canvas.clientHeight, visible: Math.abs(x) <= 0.9 && y >= -0.6 && y <= 0.84 };
+  }
+
+  /**
+   * Project the shop's pin point (just out from the door, a little above it) onto the canvas.
    * @param {{eye: Rgb, viewProj: Float32Array}} cam The camera of this frame.
    * @returns {PinSpot} Its place in CSS pixels and how much the facade faces the camera.
    */
@@ -422,22 +585,16 @@ export function createModelView(canvas, palette, options) {
     /** @type {StorefrontMesh} */
     const mesh = /** @type {StorefrontMesh} */ (view.mesh);
     /** @type {Rgb} */
-    const p = [mesh.facade.px + mesh.facade.nx * 0.4, mesh.facade.py + mesh.facade.ny * 0.4, Math.min(3.2, mesh.height)];
-    /** @type {Float32Array} */
-    const m = cam.viewProj;
-    /** @type {number} */
-    const w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
-    /** @type {number} */
-    const x = (m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w;
-    /** @type {number} */
-    const y = (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w;
+    const p = [mesh.door.x + mesh.facade.nx * 0.4, mesh.door.y + mesh.facade.ny * 0.4, Math.min(3.2, mesh.height)];
+    /** @type {ScreenSpot} */
+    const spot = project(cam, p);
     /** @type {number} */
     const toEyeX = cam.eye[0] - p[0];
     /** @type {number} */
     const toEyeY = cam.eye[1] - p[1];
     /** @type {number} */
     const facing = (mesh.facade.nx * toEyeX + mesh.facade.ny * toEyeY) / (Math.hypot(toEyeX, toEyeY) || 1);
-    return { x: ((x + 1) / 2) * canvas.clientWidth, y: ((1 - y) / 2) * canvas.clientHeight, facing };
+    return { x: spot.x, y: spot.y, facing };
   }
 
   /**
@@ -473,20 +630,38 @@ export function createModelView(canvas, palette, options) {
   }
 
   /**
-   * Turn the camera by hand; the swing waits a little and then goes on around the new direction.
+   * Hold the swing a little after a hand moved the camera; it then goes on around the new direction.
+   * @returns {void}
+   */
+  function hold() {
+    view.base = view.yaw;
+    view.heldUntil = performance.now() + SWAY_REST;
+    view.swayStart = view.heldUntil;
+    view.dirty = true;
+    wake();
+  }
+
+  /**
+   * Turn the camera by hand.
    * @param {number} yaw Radians round the venue (positive turns the camera counter-clockwise).
    * @param {number} pitch Radians up or down.
    * @returns {void}
    */
   function turn(yaw, pitch) {
     view.yaw += yaw;
-    view.base = view.yaw;
     view.pitch = Math.max(PITCH_RANGE[0], Math.min(PITCH_RANGE[1], view.pitch + pitch));
-    /* the swing starts again from its middle, so it does not jump back */
-    view.heldUntil = performance.now() + SWAY_REST;
-    view.swayStart = view.heldUntil;
-    view.dirty = true;
-    wake();
+    hold();
+  }
+
+  /**
+   * Move the camera closer (factor above 1) or farther (below 1).
+   * @param {number} factor How much.
+   * @returns {void}
+   */
+  function zoom(factor) {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    view.zoom = Math.max(ZOOM_RANGE[0], Math.min(ZOOM_RANGE[1], view.zoom * factor));
+    hold();
   }
 
   /**
@@ -508,6 +683,8 @@ export function createModelView(canvas, palette, options) {
     setPalette,
     resize,
     turn,
+    zoom,
+    reset: home,
     /**
      * Start drawing (the swing runs from here).
      * @returns {void}
