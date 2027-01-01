@@ -1451,7 +1451,6 @@ function syncKey() {
  */
 function goVenue() {
   if (!keyVenue()) return;
-  if (!isDesktop() && state.sheet === 'peek') setSheet('half');
   document.dispatchEvent(new CustomEvent('vm:go', { detail: { id: state.selectedId } }));
 }
 

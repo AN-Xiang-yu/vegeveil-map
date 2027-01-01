@@ -7,7 +7,7 @@
 import { state, subscribe, venueOf, distanceOf } from '../store.js';
 import { saveVenue, venueSaveState } from './places.js';
 import { routeMode } from '../nav.js';
-import { registerScreen, openOverlay, hideVenue, toast } from '../shell.js';
+import { registerScreen, openOverlay, hideVenue, toast, setSheet, isDesktop } from '../shell.js';
 import { html, raw, mount, qs, on, reducedMotion } from '../dom.js';
 import { icon } from '../icons.js';
 import { realPageMarkup, drawRealFit, drawRealOpen, realShareText, realAddress } from './venue-real.js';
@@ -228,9 +228,10 @@ function copyAddress(venue) {
  * Only the panel moves: the scroll position is set on the panel itself, never through scrollIntoView.
  * @param {Element} node The part of the page to bring up.
  * @param {number} gap Space to leave between the top row and the part, in pixels.
+ * @param {boolean} [instant] Jump instead of scrolling smoothly.
  * @returns {void}
  */
-function scrollPanelTo(node, gap) {
+function scrollPanelTo(node, gap, instant = false) {
   /** @type {Element | null} */
   const body = root ? root.closest('#panel-body') : null;
   /** @type {HTMLElement | null} */
@@ -238,7 +239,7 @@ function scrollPanelTo(node, gap) {
   if (!body) return;
   /** @type {number} */
   const top = body.scrollTop + node.getBoundingClientRect().top - body.getBoundingClientRect().top - (bar ? bar.offsetHeight : 0) - gap;
-  body.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? 'auto' : 'smooth' });
+  body.scrollTo({ top: Math.max(0, top), behavior: instant || reducedMotion() ? 'auto' : 'smooth' });
 }
 
 /**
@@ -343,20 +344,61 @@ function onGo(event) {
   if (!active || !root || id !== drawnId) return;
   /** @type {Venue | null} */
   const venue = venueOf(drawnId);
-  if (venue) startRoute(venue);
+  if (!venue) return;
+  /* 出发 lifts the sheet all the way up by itself, so the whole way (summary, steps, line badges) shows without a
+     drag; the route stays drawn on the map, which one flick down brings back */
+  if (!isDesktop()) setSheet('full');
+  startRoute(venue);
+  followRoute(venue.id);
+}
+
+/**
+ * Keep the route heading up under the back row while the way is still being worked out: the sheet rises, then the
+ * journey summary and the 3D card arrive and the page grows, which cuts a single scroll short. Each growth in the
+ * first 3 seconds brings the heading up again, until the person touches or scrolls the panel.
+ * @param {string} id The venue's id.
+ * @returns {void}
+ */
+function followRoute(id) {
+  /** @type {Element | null} */
+  const body = root ? root.closest('#panel-body') : null;
+  if (!root || !body || typeof ResizeObserver !== 'function') return;
+  /** @type {boolean} */
+  let done = false;
+  /** @type {() => void} */
+  const stop = () => {
+    if (done) return;
+    done = true;
+    watch.disconnect();
+    body.removeEventListener('pointerdown', stop);
+    body.removeEventListener('wheel', stop);
+    body.removeEventListener('touchstart', stop);
+  };
+  /** @type {ResizeObserver} */
+  const watch = new ResizeObserver(() => {
+    if (!active || drawnId !== id) { stop(); return; }
+    bringUp('#nav-title', true);
+  });
+  watch.observe(root);
+  body.addEventListener('pointerdown', stop, { passive: true });
+  body.addEventListener('wheel', stop, { passive: true });
+  body.addEventListener('touchstart', stop, { passive: true });
+  window.setTimeout(stop, 3000);
 }
 
 /**
  * Bring a heading of the page up under the back row and give it the keyboard focus.
  * @param {string} selector Selector of the heading, inside the page.
+ * @param {boolean} [instant] Jump without the smooth scroll (used after the sheet rose, when a smooth scroll is cut
+ *   short by the page still settling).
  * @returns {void}
  */
-function bringUp(selector) {
+function bringUp(selector, instant = false) {
   /** @type {HTMLElement | null} */
   const heading = root ? qs(selector, root) : null;
   if (!heading) return;
   if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
-  scrollPanelTo(heading, 8);
+  scrollPanelTo(heading, 8, instant);
   heading.focus({ preventScroll: true });
 }
 
