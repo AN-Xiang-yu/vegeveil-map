@@ -128,6 +128,25 @@
   --map-label: #5c6359;
   --map-label-halo: #eef3ea;
   --map-nomatch: #9aa39a;
+  /* the building model of a venue (js/ui/storefront.js): the round base and its streets, the neighbouring blocks
+     (walls, roofs, windows), the venue's block (walls, the band under the roof, roof, the shop's ground floor, its
+     windows and door, its outline), the ground shadows, the pin at the door, the card's face and its shadow */
+  --storefront-ground: #eef3e6;
+  --storefront-street: #ffffff;
+  --storefront-context: #fbfbf7;
+  --storefront-context-roof: #e9ebe2;
+  --storefront-context-glass: #d9ddd2;
+  --storefront-wall: #a6eec8;
+  --storefront-roof-band: #5cdb98;
+  --storefront-roof: #2fc776;
+  --storefront-shop: #1aa85f;
+  --storefront-glass: #e8fff2;
+  --storefront-door: #141414;
+  --storefront-outline: #141414;
+  --storefront-shadow: #0a3a22;
+  --storefront-pin: #1aa85f;
+  --storefront-face: linear-gradient(180deg, #f7f8f0 0, #ebefe2 100%);
+  --storefront-card-shadow: 0 0 0 2px #141414, 3px 3px 0 #141414;
 
   /* pins and markers */
   --pin-vegan: #3ddc84;

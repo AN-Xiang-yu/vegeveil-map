@@ -1,7 +1,7 @@
 /**
  * The venue page: the real venue's page (js/ui/venue-real.js) or the page of a new place still to be confirmed
- * (js/ui/fresh.js), with its actions (保存, 分享, 电话, 给店员看) and the way there (js/ui/venue-nav.js), which the dock's
- * centre key 出发 opens.
+ * (js/ui/fresh.js), with its actions (保存, 分享, 电话, 给店员看), the 3D view of a real venue's building
+ * (js/ui/storefront.js) and the way there (js/ui/venue-nav.js), which the dock's centre key 出发 opens.
  * The app has no ratings, sample reviews or booking flow: a page only shows what the venue's own listing says.
  */
 import { state, subscribe, venueOf, distanceOf } from '../store.js';
@@ -13,6 +13,7 @@ import { icon } from '../icons.js';
 import { realPageMarkup, drawRealFit, drawRealOpen, realShareText, realAddress } from './venue-real.js';
 import { startNav, stopNav, pauseNav } from './venue-nav.js';
 import { newPlacePageMarkup, newPlaceShareText } from './fresh.js';
+import { showStorefront, hideStorefront, init as initStorefront } from './storefront.js';
 import { t } from '../i18n.js';
 
 /**
@@ -122,6 +123,7 @@ function render() {
   drawnId = state.selectedId;
   drawnProfile = state.profile;
   stale = false;
+  hideStorefront();
   if (!venue) {
     stopNav();
     mount(root, missingMarkup());
@@ -132,6 +134,7 @@ function render() {
   startNav(root, venue);
   drawMine(venue);
   syncSaved();
+  if (venue.source === 'osm') void showStorefront(root, venue);
 }
 
 /**
@@ -375,6 +378,11 @@ function mountVenue(node) {
 function show() {
   active = true;
   if (stale || drawnId !== state.selectedId || drawnProfile !== state.profile) render();
+  else {
+    /** @type {Venue | null} */
+    const venue = venueOf(drawnId);
+    if (root && venue && venue.source === 'osm') void showStorefront(root, venue);
+  }
   /** @type {HTMLElement | null} */
   const title = root ? qs('h1', root) : null;
   if (title && document.documentElement.dataset.ready === 'true') title.focus({ preventScroll: true });
@@ -387,6 +395,7 @@ function show() {
 function hide() {
   active = false;
   pauseNav();
+  hideStorefront();
 }
 
 /**
@@ -428,5 +437,6 @@ export function init() {
   document.addEventListener('vm:minute', onMinute);
   document.addEventListener('vm:go', onGo);
   registerScreen('venue', { mount: mountVenue, show, hide });
+  initStorefront();
   SHORT_PHONE.addEventListener('change', onShortPhone);
 }

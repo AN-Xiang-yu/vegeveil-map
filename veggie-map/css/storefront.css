@@ -1,0 +1,311 @@
+/* 楼体 3D (js/ui/storefront.js): the card under the head of a real venue's page that shows the venue's building as a
+   light 3D model from open data, and the full-screen view a tap on it opens. The model's colours are the look's
+   --storefront-* tokens; the card's face is --storefront-face. The card lives in the page, never over the map. */
+
+.venue-storefront {
+  margin-top: 14px;
+}
+
+.venue-storefront[hidden] {
+  display: none;
+}
+
+.sf-card {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sf-card__stage {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-l);
+  background: var(--storefront-face);
+  box-shadow: var(--storefront-card-shadow);
+  overflow: hidden;
+  transition: transform var(--t-pop) var(--ease-spring);
+}
+
+.sf-card:active .sf-card__stage {
+  transform: scale(0.985);
+}
+
+.sf-card:focus-visible {
+  outline: none;
+}
+
+.sf-card:focus-visible .sf-card__stage {
+  box-shadow: var(--focus), var(--storefront-card-shadow);
+}
+
+.sf-card__canvas,
+.sf-big__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* the model fades in with its first frame, so a slow phone never shows an empty white frame jumping to a drawing */
+.sf-card__canvas {
+  opacity: 0;
+  transition: opacity 320ms ease-out;
+}
+
+.sf-card.is-drawn .sf-card__canvas {
+  opacity: 1;
+}
+
+.sf-card__caption {
+  display: block;
+  margin: 6px 2px 0;
+  font-size: max(0.75rem, var(--fs-xs));
+  color: var(--ink-3);
+}
+
+.sf-card__grow {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--paper) 86%, transparent);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-1);
+}
+
+/* the shop's pin: a small round badge with a tail, its tip just above the door (the script moves the whole pin) */
+.sf-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--t-fast) linear;
+}
+
+.sf-pin .ic {
+  position: absolute;
+  left: -10px;
+  top: -28px;
+  box-sizing: content-box;
+  width: 12px;
+  height: 12px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--storefront-pin);
+  color: #ffffff;
+  box-shadow: 0 0 0 2px #ffffff, 0 2px 6px rgba(4, 48, 26, 0.28);
+}
+
+.sf-pin::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -8px;
+  border: 4px solid transparent;
+  border-top: 7px solid var(--storefront-pin);
+  border-bottom: 0;
+}
+
+.sf-big__stage .sf-pin .ic {
+  left: -13px;
+  top: -35px;
+  width: 16px;
+  height: 16px;
+  padding: 5px;
+}
+
+/* a street's name, written on the ground where the street runs */
+.sf-street {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 46%;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, #ffffff 82%, transparent);
+  color: var(--ink-2);
+  font-size: 0.6875rem;
+  font-weight: var(--w-strong);
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--t-fast) linear;
+}
+
+.sf-big__stage .sf-street {
+  font-size: 0.75rem;
+}
+
+/* the legend: three keys, no sentences */
+.sf-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 0.6875rem;
+  line-height: 1.3;
+  color: var(--ink-2);
+}
+
+.sf-legend--card {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, #ffffff 84%, transparent);
+  pointer-events: none;
+}
+
+.sf-legend--big {
+  font-size: var(--fs-s);
+  gap: 6px 14px;
+}
+
+.sf-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.sf-key__swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+
+.sf-key__swatch--shop {
+  background: var(--storefront-roof);
+}
+
+.sf-key__swatch--context {
+  background: var(--storefront-context);
+}
+
+.sf-key__swatch--street {
+  width: 14px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--storefront-street);
+  box-shadow: 0 0 0 2px var(--storefront-ground), inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+/* ---------- the full-screen view ---------- */
+
+.sf-big__title {
+  min-width: 0;
+}
+
+.sf-big__name {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: var(--w-heavy);
+}
+
+.sf-big__sub {
+  margin: 2px 0 0;
+  font-size: var(--fs-s);
+  color: var(--ink-3);
+}
+
+.sf-big__stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0 12px;
+  border-radius: var(--r-l);
+  background: var(--storefront-face);
+  overflow: hidden;
+}
+
+.sf-big__canvas {
+  cursor: grab;
+  touch-action: none;
+}
+
+.sf-big__canvas:active {
+  cursor: grabbing;
+}
+
+.sf-big__canvas:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus);
+}
+
+.sf-big__empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--ink-3);
+}
+
+.sf-big__reset {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-s);
+  font-weight: var(--w-strong);
+  box-shadow: var(--shadow-2);
+  cursor: pointer;
+}
+
+.sf-big__reset:focus-visible {
+  outline: none;
+  box-shadow: var(--focus), var(--shadow-2);
+}
+
+.sf-big__foot {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  padding: 12px 18px calc(env(safe-area-inset-bottom, 0px) + 14px);
+}
+
+.sf-big__hint,
+.sf-big__credit {
+  margin: 0;
+  font-size: max(0.75rem, var(--fs-xs));
+  color: var(--ink-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-card__canvas {
+    transition: none;
+  }
+}
