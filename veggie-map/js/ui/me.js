@@ -509,6 +509,11 @@ function sourcesMarkup() {
           <p class="me-credit__links">${outLink(MAP_LICENCE.odbl, t('me.sources.odblText'), t('me.sources.mapLicence'))}${outLink(MAP_LICENCE.portal, t('me.sources.parisData'), t('me.sources.mapCredit'))}${outLink('https://www.openstreetmap.org/copyright', t('me.sources.ringCopyright'), t('me.sources.ringLicence'))}</p>
         </dd>
       </div>
+      <div class="me-source me-source--wrap">
+        <dt>${t('me.sources.photos')}</dt>
+        <dd>${t('me.sources.photosStreet')}<p class="me-credit__links">${outLink('https://panoramax.fr/', 'Panoramax', t('me.sources.photos'))}${outLink('https://creativecommons.org/licenses/by-sa/4.0/', 'CC BY-SA 4.0', t('me.sources.photos'))}${outLink('https://www.etalab.gouv.fr/licence-ouverte-open-licence/', 'Licence Ouverte 2.0', t('me.sources.photos'))}</p></dd>
+        <dd class="me-source__wide">${t('me.sources.photosDish')}</dd>
+      </div>
       <div class="me-source">
         <dt>${t('me.sources.fonts')}</dt>
         <dd>Figtree, Noto Sans (SIL Open Font License)<p class="me-credit__links">${fileLink('css/OFL.txt', t('me.sources.licenceText', { name: 'Figtree' }))}${fileLink('vendor/glyphs/OFL.txt', t('me.sources.licenceText', { name: 'Noto Sans' }))}</p></dd>
