@@ -12,3 +12,4 @@ import './realtime.test.js';
 import './venues.test.js';
 import './sitefacts.test.js';
 import './reports.test.js';
+import './photos.test.js';

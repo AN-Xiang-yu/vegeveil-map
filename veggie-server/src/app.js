@@ -37,6 +37,7 @@ import { ipHash, deviceHash } from './hash.js';
 import { validateFeedback, validateCheck, isVenueId, CHECK_QUESTIONS } from './rules.js';
 import { monitoringRef } from './siri.js';
 import { createReportRoutes } from './reports-routes.js';
+import { createPhotoRoutes } from './photos-routes.js';
 
 /**
  * One hour in milliseconds.
@@ -82,6 +83,8 @@ export function createHandler(deps) {
   const streams = { open: 0 };
   /** @type {import('./reports-routes.js').ReportRoutes} */
   const reportRoutes = createReportRoutes({ config, store: deps.store }, { send, sendText, readJson, clientIp });
+  /** @type {import('./photos-routes.js').PhotoRoutes} */
+  const photoRoutes = createPhotoRoutes({ config, store: deps.store }, { send, readJson, clientIp });
 
   /**
    * Send a JSON answer with the common headers.
@@ -345,11 +348,12 @@ export function createHandler(deps) {
   }
 
   /**
-   * Read a JSON body of at most MAX_BODY_BYTES.
+   * Read a JSON body of at most MAX_BODY_BYTES (or of another limit, for the photo uploads).
    * @param {Request} req The request.
+   * @param {number} [limit] The largest body taken, in bytes; MAX_BODY_BYTES by default.
    * @returns {Promise<BodyResult>} The decoded value, or the status and code of the problem.
    */
-  function readJson(req) {
+  function readJson(req, limit = config.maxBodyBytes) {
     return new Promise((resolve) => {
       /** @type {string} */
       const type = String(req.headers['content-type'] || '');
@@ -360,7 +364,7 @@ export function createHandler(deps) {
       }
       /** @type {number} */
       const declared = Number(req.headers['content-length'] || 0);
-      if (declared > config.maxBodyBytes) {
+      if (declared > limit) {
         req.resume();
         resolve({ ok: false, status: 413, error: 'too_large' });
         return;
@@ -373,7 +377,7 @@ export function createHandler(deps) {
       let over = false;
       req.on('data', (chunk) => {
         size += chunk.length;
-        if (size > config.maxBodyBytes) over = true;
+        if (size > limit) over = true;
         else chunks.push(chunk);
       });
       req.on('end', () => {
@@ -557,6 +561,7 @@ export function createHandler(deps) {
       return send(res, reply.status, reply.body, { ...headers, ...cache });
     }
     if (await reportRoutes(req, res, path, method, headers, url, at)) return;
+    if (await photoRoutes(req, res, path, method, headers, url, at)) return;
     req.resume();
     send(res, 404, { error: 'not_found' }, headers);
   }

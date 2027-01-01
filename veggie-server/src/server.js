@@ -36,9 +36,11 @@ function main() {
   /** @type {import('./reports-db.js').ReportsPurged} */
   const purgedReports = store.reports.purge(new Date());
   console.log(`purged ${purgedReports.reports} reports, ${purgedReports.emails} owner emails and ${purgedReports.owner} rejected corrections past retention`);
+  console.log(`purged ${store.photos.purge(new Date())} rejected photo rows past retention`);
   setInterval(() => {
     store.purge(new Date());
     store.reports.purge(new Date());
+    store.photos.purge(new Date());
   }, PURGE_EVERY_MS).unref();
   /** @type {import('./departures.js').DeparturesService} */
   const departures = createDepartures({ apiKey: config.primApiKey, baseUrl: config.primBaseUrl, cacheSeconds: config.primCacheSeconds, dailyLimit: config.primDailyLimit, timeoutMs: config.primTimeoutMs });

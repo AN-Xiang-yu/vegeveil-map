@@ -16,7 +16,7 @@
  * @typedef {import('./reports.js').PublicSummary} PublicSummary
  * @typedef {{send: (res: Response, status: number, body: unknown, extra?: Record<string, string>) => void,
  *   sendText: (res: Response, status: number, text: string, extra: Record<string, string>) => void,
- *   readJson: (req: Request) => Promise<import('./app.js').BodyResult>, clientIp: (req: Request) => string}} Tools
+ *   readJson: (req: Request, limit?: number) => Promise<import('./app.js').BodyResult>, clientIp: (req: Request) => string}} Tools
  *   The helpers of src/app.js the routes share.
  * @typedef {(req: Request, res: Response, path: string, method: string, headers: Record<string, string>, url: URL,
  *   at: Date) => Promise<boolean>} ReportRoutes Answers the request and gives true when the path is one of these

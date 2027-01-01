@@ -18,13 +18,15 @@
  *   setAnswer: (venue: string, question: string, device: string, answer: 'yes' | 'no' | null, at: Date) => void,
  *   checkSummary: (venue: string, now: Date) => CheckSummary, purge: (now: Date) => Purged, ping: () => boolean,
  *   primCalls: (day: string) => {global: number, stop: number}, addPrimCall: (day: string, kind: 'global' | 'stop')
- *   => void, close: () => void, reports: import('./reports-db.js').ReportsStore}} Store The store; reports holds the
- *   user reports and the owners' corrections (src/reports-db.js), purged by reports.purge().
+ *   => void, close: () => void, reports: import('./reports-db.js').ReportsStore,
+ *   photos: import('./photos-db.js').PhotosStore}} Store The store; reports holds the user reports and the owners'
+ *   corrections (src/reports-db.js), purged by reports.purge(); photos the dish photos (src/photos-db.js).
  */
 
 import { DatabaseSync } from 'node:sqlite';
 import { FEEDBACK_ISSUES, CONFIRMS_NEEDED } from './rules.js';
 import { openReports } from './reports-db.js';
+import { openPhotos } from './photos-db.js';
 
 /**
  * One day in milliseconds.
@@ -80,8 +82,8 @@ export function confirmedAnswer(yes, no) {
 /**
  * Open (or create) the store.
  * @param {string} path The SQLite file, or ':memory:' for tests.
- * @param {{checkWindowDays: number, feedbackRetentionDays: number}} options The recency window of checks and how long
- *   feedback is kept, in days.
+ * @param {{checkWindowDays: number, feedbackRetentionDays: number, photosDir?: string}} options The recency window of checks and how long
+ *   feedback is kept, in days, and the folder of the dish photos (PHOTOS_DIR).
  * @returns {Store} The store.
  */
 export function openStore(path, options) {
@@ -253,6 +255,8 @@ export function openStore(path, options) {
 
   /** @type {import('./reports-db.js').ReportsStore} */
   const reports = openReports(db);
+  /** @type {import('./photos-db.js').PhotosStore} */
+  const photos = openPhotos(db, options.photosDir || 'photos');
 
-  return { addFeedback, feedbackSummary, setAnswer, checkSummary, purge, ping, primCalls, addPrimCall, close, reports };
+  return { addFeedback, feedbackSummary, setAnswer, checkSummary, purge, ping, primCalls, addPrimCall, close, reports, photos };
 }

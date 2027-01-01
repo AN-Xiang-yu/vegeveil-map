@@ -1,7 +1,7 @@
 /**
  * The venue page: the real venue's page (js/ui/venue-real.js) or the page of a new place still to be confirmed
- * (js/ui/fresh.js), with its actions (保存, 分享, 电话, 给店员看), the 3D view of a real venue's building
- * (js/ui/storefront.js) and the way there (js/ui/venue-nav.js), which the dock's centre key 出发 opens.
+ * (js/ui/fresh.js), with its actions (保存, 分享, 电话, 给店员看), the photo strip of a real venue (js/ui/photos.js:
+ * the street photo from Panoramax and dish photos), the 3D view of its building (js/ui/storefront.js) and the way there (js/ui/venue-nav.js), which the dock's centre key 出发 opens.
  * The app has no ratings, sample reviews or booking flow: a page only shows what the venue's own listing says.
  */
 import { state, subscribe, venueOf, distanceOf } from '../store.js';
@@ -14,6 +14,7 @@ import { realPageMarkup, drawRealFit, drawRealOpen, realShareText, realAddress }
 import { startNav, stopNav, pauseNav } from './venue-nav.js';
 import { newPlacePageMarkup, newPlaceShareText } from './fresh.js';
 import { showStorefront, hideStorefront, init as initStorefront } from './storefront.js';
+import { showPhotos, hidePhotos, attachPhotos, init as initPhotos } from './photos.js';
 import { t } from '../i18n.js';
 
 /**
@@ -124,6 +125,7 @@ function render() {
   drawnProfile = state.profile;
   stale = false;
   hideStorefront();
+  hidePhotos();
   if (!venue) {
     stopNav();
     mount(root, missingMarkup());
@@ -134,7 +136,10 @@ function render() {
   startNav(root, venue);
   drawMine(venue);
   syncSaved();
-  if (venue.source === 'osm') void showStorefront(root, venue);
+  if (venue.source === 'osm') {
+    void showPhotos(root, venue);
+    void showStorefront(root, venue);
+  }
 }
 
 /**
@@ -411,6 +416,7 @@ function mountVenue(node) {
   root = node;
   node.classList.add('venue-view');
   on(node, 'click', '[data-act]', (_event, button) => runAction(button.dataset.act || '', button));
+  attachPhotos(node);
 }
 
 /**
@@ -423,7 +429,10 @@ function show() {
   else {
     /** @type {Venue | null} */
     const venue = venueOf(drawnId);
-    if (root && venue && venue.source === 'osm') void showStorefront(root, venue);
+    if (root && venue && venue.source === 'osm') {
+      void showPhotos(root, venue);
+      void showStorefront(root, venue);
+    }
   }
   /** @type {HTMLElement | null} */
   const title = root ? qs('h1', root) : null;
@@ -480,5 +489,6 @@ export function init() {
   document.addEventListener('vm:go', onGo);
   registerScreen('venue', { mount: mountVenue, show, hide });
   initStorefront();
+  initPhotos();
   SHORT_PHONE.addEventListener('change', onShortPhone);
 }

@@ -312,6 +312,53 @@ node scripts/moderate.js purge             # 马上删除过期数据（服务�
 - **店家更正**：存的是更正内容、时间、按天加盐的 IP 哈希（只用于限流），以及你自愿留下的联系邮箱。邮箱只用于核实，审核通过或驳回时立即删除，最长保存 90 天。驳回的更正在驳回 30 天后删除；通过的更正内容（不含邮箱）公开显示在店铺页上，标明"店家提供"和日期。
 - **删除**：因为没有账号，我们没法确认哪条报告是你的；店主想删除已提交的更正，可以再提交一次并在备注里写明，或者用 app 里的"给我们提意见"。审核的人收到后用 `reject` 或 `revoke` 处理。
 
+## 菜品照片
+
+用户自己拍的菜品照片。不从任何网站抓图：只有用户本人拍、本人同意以 CC BY-SA 4.0 公开的照片。店门口的街景照片不在服务器上，是 app 里的 `data/photos.json`（Panoramax 的公开照片，只存元数据和链接，见 `veggie-map/tools/photos/`）。
+
+### POST /api/photos
+
+```json
+{"venueId": "n123", "device": "app 随机生成的设备号", "consent": true,
+ "dish": "可不填，最多 60 字", "veg": "vegan", "image": "<JPEG/PNG/WebP 的 base64>"}
+```
+
+- `consent` 必须是 `true`（「我拍的照片，同意以 CC BY-SA 4.0 公开」）；`veg` 是 `vegan`（纯素）、`vegetarian`（素）、`unsure`（不确定）。
+- 图片解码后最多 2 MB（`PHOTO_MAX_BYTES`，和 app 的 `js/photos.js` 一样，测试会对比），按文件头认 JPEG/PNG/WebP，别的回 415；最长边不超过 2048。app 在手机上缩小到 1600 并用 canvas 重画，已经去掉了 EXIF；服务器再查一遍，带 EXIF/XMP/文字块的一律回 400 `has_metadata`，不替用户"修"。
+- 限流：每台设备每天 `PHOTOS_PER_DEVICE_DAY` 张（默认 10），每个 IP 每天 `PHOTOS_PER_IP_DAY` 张（默认 30）。
+- 成功回 `201 {"ok": true, "id": "<24 位十六进制>", "status": "pending", "licence": "CC-BY-SA-4.0"}`。**这时不公开**，只有上传的那台手机能看到（app 写「审核中，现在只有这台手机看得到」）。
+
+### GET /api/photos?venue=n123
+
+只返回审核通过的：`{"venue": "n123", "photos": [{"id": "...", "date": "2027-01-20", "dish": "...", "veg": "vegan", "width": 1200, "height": 1600, "licence": "CC-BY-SA-4.0", "image": "/api/photos/<id>/image"}]}`，`Cache-Control: public, max-age=120`。不含任何关于上传人的信息，app 上写「网友拍摄 · 日期 · CC BY-SA 4.0」。
+
+`GET /api/photos/<id>/image` 只给通过的照片，带 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'`，缓存一天。
+
+### POST /api/photos/mine、POST /api/photos/&lt;id&gt;/report
+
+- `mine`：`{"device": "..."}`，返回这台设备自己上传的照片和状态（等审核、已通过、已隐藏、未通过），app 用它把本机的照片标上状态。
+- `report`：`{"device": "..."}`，举报一张照片。2 台不同设备举报后自动隐藏，回到审核队列；同一台设备再举报只算一次。每台设备每小时最多 `PHOTO_REPORTS_PER_DEVICE_HOUR` 次（默认 20）。回 `{"ok": true, "hidden": false, "needed": 1}`。
+
+### 审核
+
+```sh
+cd veggie-server
+node scripts/moderate-photos.js list          # 等审核和被举报隐藏的（list approved / rejected / all 看别的）
+node scripts/moderate-photos.js show <id>     # 看一张的信息和文件路径，用看图软件打开文件
+node scripts/moderate-photos.js approve <id>  # 通过：公开，清掉举报
+node scripts/moderate-photos.js reject <id>   # 不通过：马上删文件，30 天后删记录
+node scripts/moderate-photos.js purge         # 马上删除过期记录（服务器每 6 小时也会自动删）
+```
+
+通过的条件：是这家店的菜（或店里的餐桌、菜单），没有人脸，没有车牌和别人的私人信息，不是从网上下载的图（看着像宣传照、带水印的一律不通过）。拿不准就不通过。
+
+### 隐私说明
+
+- 存的是：照片文件（放在 `PHOTOS_DIR`，数据库里只有记录）、店铺 id、菜名、是素的吗、尺寸、时间、设备号的 HMAC 哈希。不存 IP（限流计数只在内存里），不存 EXIF（上传时就拒收带 EXIF 的文件）。
+- 公开的只有通过审核的照片、日期、菜名和素食回答；上传人一律显示为「网友」。
+- 没配置服务器的版本里，照片只存在手机的 IndexedDB 里，写明「只存在这台手机上，服务器上线后才能分享」；「清除本机数据」会一起删掉。
+- 删除：在 app 里用「从这台手机删除」只删本机的；已上传的照片要删除，可以用「给我们提意见」说明店铺和日期，审核的人用 `reject` 删掉。
+
 ## 店家官网：定时抓取
 
 `src/sitefacts-job.js` 每晚去看有 `website` 的店家自己的网站，读出营业时间、电话、节假日休息或特别时间、「已关门 / 已搬家」的说法，写成 `/api/site-facts`（和 `veggie-map/data/site-facts.json` 同格式，app 有服务器时优先用它）。读页面的规则只有一份：服务器把下载到的页面交给 `veggie-map/tools/freshness/site_facts.py --extract`（Python 3.12+，和 `jobs/refresh.sh` 一样的依赖），所以和每周手动重建的结果完全一样。
@@ -381,6 +428,9 @@ node scripts/moderate.js purge             # 马上删除过期数据（服务�
 | `FEEDBACK_PER_HOUR` / `CHECKS_PER_HOUR` / `DEPARTURES_PER_MINUTE` | `6` / `60` / `30` | 每个 IP 的限流 |
 | `REPORTS_PER_HOUR` / `REPORTS_PER_DEVICE_HOUR` | `30` / `10` | 用户报告每个 IP、每台设备每小时的上限 |
 | `OWNER_UPDATES_PER_DAY` | `3` | 店家更正每个 IP 每天的上限 |
+| `PHOTOS_DIR` | `photos` | 用户上传的菜品照片文件（相对于启动目录；数据库记录在 `DB_PATH`） |
+| `PHOTOS_PER_DEVICE_DAY` / `PHOTOS_PER_IP_DAY` | `10` / `30` | 菜品照片每台设备、每个 IP 每天的上限 |
+| `PHOTO_REPORTS_PER_DEVICE_HOUR` | `20` | 举报照片每台设备每小时的上限 |
 | `OVERRIDES_FILE` | `owner-overrides.json` | 审核通过的店家更正（相对于启动目录，和 `DB_PATH` 一样；审核脚本和服务器要用同一个） |
 | `CHECK_WINDOW_DAYS` | `90` | 回答的有效期，过期不再计数并删除 |
 | `FEEDBACK_RETENTION_DAYS` | `180` | 意见保存天数，过期删除 |
@@ -412,6 +462,7 @@ node scripts/moderate.js purge             # 马上删除过期数据（服务�
 - `feedback`：店铺 id、问题选项、用户写的话、时间、app 版本、IP 哈希。IP 用当天（UTC）的盐做 HMAC-SHA-256，盐每天换，所以同一个 IP 在两天里的哈希毫无关系，没法跨天追踪；IP 原文从不写盘。存 `FEEDBACK_RETENTION_DAYS` 天（默认 180）后删除。
 - `checks`：店铺 id、问题、设备号哈希、回答、时间。设备号是 app 随机生成的，服务器只存它的 HMAC 哈希。这个哈希不按天换，因为"两台不同设备"的规则要在整个时间窗口内认出同一台设备。超过 `CHECK_WINDOW_DAYS`（默认 90 天）删除。
 - `reports`、`owner_updates`：见「店家更正和用户报告」。
+- `photos`、`photo_reports`：见「菜品照片」。未通过的照片文件马上删，记录 30 天后删。
 - 限流计数只在内存里，重启就没了。
 - 服务器启动时和每 6 小时自动删一次过期数据。
 

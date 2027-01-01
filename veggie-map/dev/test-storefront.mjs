@@ -427,7 +427,7 @@ const ui = source('js/ui/storefront.js');
 const venueJs = source('js/ui/venue.js');
 /** @type {string} */
 const realJs = source('js/ui/venue-real.js');
-check('the page has an empty, hidden slot for the card right under the head, before the closure note', /\$\{headMarkup\(venue\)\}\s*<div class="venue-storefront" data-part="storefront" hidden><\/div>\s*<div data-part="closure">/.test(realJs), true);
+check('the page has an empty, hidden slot for the card under the head, right after the photo strip and before the closure note', /\$\{headMarkup\(venue\)\}\s*<div class="venue-photos" data-part="photos" hidden><\/div>\s*<div class="venue-storefront" data-part="storefront" hidden><\/div>\s*<div data-part="closure">/.test(realJs), true);
 check('the card is mounted only after a model was built (no model, no card, no empty box)', ui.indexOf('if (!model || stale()) return;') > 0 && ui.indexOf('if (!model || stale()) return;') < ui.indexOf('mount(slot, html`'), true);
 check('no card for a new place, a venue without a place, or a device without WebGL', /venue\.source !== 'osm' \|\| !Number\.isFinite\(venue\.lon\) \|\| !Number\.isFinite\(venue\.lat\) \|\| !canDraw\(\)\) return;/.test(ui), true);
 check('a failed WebGL view takes the card away', /if \(!card\.view\) \{\s*glWorks = false;\s*hideStorefront\(\);/.test(ui), true);

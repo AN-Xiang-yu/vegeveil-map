@@ -14,7 +14,8 @@
  *   streamsMax: number, streamsPerIp: number, streamMaxStops: number, streamHeartbeatSeconds: number,
  *   primEnabled: boolean, primKillFile: string, primMaxConcurrent: number, onScreenSeconds: number,
  *   staleKeepMinutes: number, venues: import('./venues-job.js').JobSettings, reportsPerHour: number,
- *   reportsPerDeviceHour: number, ownerUpdatesPerDay: number, overridesFile: string,
+ *   reportsPerDeviceHour: number, ownerUpdatesPerDay: number, overridesFile: string, photosDir: string,
+ *   photosPerDeviceDay: number, photosPerIpDay: number, photoReportsPerDeviceHour: number,
  *   siteFacts: import('./sitefacts-job.js').SiteFactsSettings}} Config
  * @typedef {'global' | 'hot' | 'hybrid' | 'ondemand'} Mode How the server gets real-time data from PRIM: global (one
  *   whole-network call per interval), hot (per-stop calls for the stops users asked for lately), hybrid (global, plus
@@ -180,6 +181,10 @@ export function loadConfig(env) {
     reportsPerDeviceHour: intBetween(env.REPORTS_PER_DEVICE_HOUR, 10, 1, 1000),
     ownerUpdatesPerDay: intBetween(env.OWNER_UPDATES_PER_DAY, 3, 1, 1000),
     overridesFile: env.OVERRIDES_FILE || 'owner-overrides.json',
+    photosDir: env.PHOTOS_DIR || 'photos', /* the dish photos people upload, as files; rows in DB_PATH */
+    photosPerDeviceDay: intBetween(env.PHOTOS_PER_DEVICE_DAY, 10, 1, 1000),
+    photosPerIpDay: intBetween(env.PHOTOS_PER_IP_DAY, 30, 1, 10000),
+    photoReportsPerDeviceHour: intBetween(env.PHOTO_REPORTS_PER_DEVICE_HOUR, 20, 1, 1000),
     venues: {
       enabled: env.VENUES_ENABLED !== '0',
       hour: intBetween(env.VENUES_HOUR, 5, 0, 23), /* Paris time */

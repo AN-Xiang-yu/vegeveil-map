@@ -1,9 +1,10 @@
 /**
  * The venue page of a real place (OpenStreetMap). One screen, one primary action: the name, one diet sentence, one
- * line with the open state and the walk, the 3D view of its building when open data has one (js/ui/storefront.js
- * fills the storefront slot under the head), then 电话 · 给店员看 (收藏 and 分享 as small icons; the way there starts from the
- * dock's 出发). Everything else
- * is behind one 更多信息 disclosure. There is no rating, sample review, photo or booking flow.
+ * line with the open state and the walk, the photo strip (js/ui/photos.js fills the photos slot under the head: the
+ * street photo facing the venue from Panoramax, dish photos people shared after moderation, this device's own), the 3D
+ * view of its building when open data has one (js/ui/storefront.js fills the storefront slot after it), then
+ * 电话 · 给店员看 (收藏 and 分享 as small icons; the way there starts from the dock's 出发). Everything else
+ * is behind one 更多信息 disclosure. There is no rating, sample review or booking flow.
  * js/ui/venue.js draws the page and handles its buttons; this module builds the markup.
  */
 import { data, state, openState, distanceOf, FAR_WALK, minutesLeft, dietFit, nowParis, unknownOfBase, hereIsReal } from '../store.js';
@@ -499,6 +500,7 @@ export function realPageMarkup(venue) {
         <button class="list-diet venue-top__diet" type="button" data-act="profile"><span class="list-diet__text" data-part="diet-text"></span>${raw(icon('next', { size: 14 }))}</button>
       </div>
       ${headMarkup(venue)}
+      <div class="venue-photos" data-part="photos" hidden></div>
       <div class="venue-storefront" data-part="storefront" hidden></div>
       <div data-part="closure">${raw(closureMarkup(venue))}</div>
       ${actionsMarkup(venue)}

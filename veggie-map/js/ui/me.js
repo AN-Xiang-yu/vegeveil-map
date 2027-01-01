@@ -4,6 +4,7 @@
  * Each part is its own block and is drawn again when the state keys it shows change.
  */
 import { data, state, subscribe, clearSaved } from '../store.js';
+import { clearLocalPhotos } from '../photos.js';
 import { registerScreen, openOverlay, LOOKS, setLook, guardTaps, setLanguage } from '../shell.js';
 import { t, tn, currentLang, LANGS, LANG_NAMES, LANG_TAGS } from '../i18n.js';
 import { BASE, AVOID_OPTIONS, profileLine } from '../labels.js';
@@ -230,6 +231,7 @@ function privacyMarkup() {
     <ul class="me-points">
       <li>${t('me.about.local')}</li>
       <li>${t('me.about.real3')}</li>
+      <li>${t('me.about.photos')}</li>
     </ul>`;
 }
 
@@ -616,12 +618,12 @@ function onState(keys) {
 /**
  * Remove the saved state of the app from this device and load the page again. The store does the removing
  * (clearSaved), which also stops it saving until the page has loaded again and tells the page host to hand
- * nothing over across the reload.
+ * nothing over across the reload; the dish photos kept on this device (js/photos.js) are deleted too.
  * @returns {void}
  */
 function clearData() {
   clearSaved();
-  window.location.reload();
+  void clearLocalPhotos().then(() => window.location.reload());
 }
 
 /**
