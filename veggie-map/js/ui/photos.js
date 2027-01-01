@@ -163,16 +163,38 @@ function addMarkup(alone) {
 }
 
 /**
+ * Picture addresses that failed to load in this session: their tiles are left out, so a photo host that cannot be
+ * reached never leaves an empty box.
+ * @type {Set<string>}
+ */
+const broken = new Set();
+
+/**
  * Draw one tile's picture: a flat photo as an <img> loaded lazily, a 360-degree one as a background cropped towards
- * the venue.
+ * the venue (loaded first, so a failure is seen too).
  * @param {HTMLElement} pic The tile's picture box.
  * @param {Item} item The photo.
+ * @param {() => void} onBroken Called once when the picture cannot be loaded.
  * @returns {void}
  */
-function drawPic(pic, item) {
+function drawPic(pic, item, onBroken) {
   if (pic.dataset.drawn) return;
   pic.dataset.drawn = '1';
+  /**
+   * Remember a failed picture and tell the strip.
+   * @returns {void}
+   */
+  const fail = () => {
+    broken.add(item.thumb);
+    onBroken();
+  };
   if (item.pano) {
+    /** @type {HTMLImageElement} */
+    const probe = new Image();
+    probe.referrerPolicy = 'no-referrer';
+    probe.addEventListener('load', () => pic.classList.add('is-loaded'));
+    probe.addEventListener('error', fail);
+    probe.src = item.thumb;
     /** @type {import('../photos.js').Crop} */
     const crop = panoCrop(item.yaw, pic.clientWidth || STREET_TILE.width, pic.clientHeight || STREET_TILE.height);
     pic.style.backgroundImage = `url("${item.thumb}")`;
@@ -188,7 +210,7 @@ function drawPic(pic, item) {
   image.decoding = 'async';
   image.referrerPolicy = 'no-referrer';
   image.addEventListener('load', () => pic.classList.add('is-loaded'));
-  image.addEventListener('error', () => pic.classList.add('is-broken'));
+  image.addEventListener('error', fail);
   image.src = item.thumb;
   pic.appendChild(image);
 }
@@ -211,6 +233,14 @@ export function hidePhotos() {
  * @returns {void}
  */
 function drawStrip(entry) {
+  entry.items = entry.items.filter((item) => !broken.has(item.thumb));
+  /**
+   * Draw the strip again without the pictures that failed (only while it is still the strip on screen).
+   * @returns {void}
+   */
+  const redraw = () => {
+    if (strip === entry && entry.slot.isConnected) drawStrip(entry);
+  };
   mount(entry.slot, html`<section class="vphotos" aria-label="${t('photo.strip')}">
     <ul class="vphotos__row${entry.items.length ? '' : ' vphotos__row--alone'}">${raw(entry.items.map(tileMarkup).join(''))}${raw(addMarkup(!entry.items.length))}</ul>
   </section>`);
@@ -220,7 +250,7 @@ function drawStrip(entry) {
   /** @type {HTMLElement[]} */
   const pics = /** @type {HTMLElement[]} */ ([...entry.slot.querySelectorAll('[data-pic]')]);
   if (typeof IntersectionObserver !== 'function') {
-    pics.forEach((pic) => drawPic(pic, entry.items[Number(pic.dataset.pic)]));
+    pics.forEach((pic) => drawPic(pic, entry.items[Number(pic.dataset.pic)], redraw));
     return;
   }
   entry.observer = new IntersectionObserver((records) => {
@@ -228,7 +258,7 @@ function drawStrip(entry) {
       if (!record.isIntersecting) continue;
       /** @type {HTMLElement} */
       const pic = /** @type {HTMLElement} */ (record.target);
-      drawPic(pic, entry.items[Number(pic.dataset.pic)]);
+      drawPic(pic, entry.items[Number(pic.dataset.pic)], redraw);
       entry.observer?.unobserve(pic);
     }
   }, { rootMargin: '120px 240px' });

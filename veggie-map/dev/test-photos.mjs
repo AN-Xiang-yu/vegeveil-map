@@ -228,6 +228,7 @@ check('the strip slot sits right under the head, before the 3D card', /\$\{headM
 check('the camera input asks for the back camera, the gallery input does not', [/accept="image\/\*" capture="environment" data-photo-input/.test(ui), /accept="image\/\*" data-photo-input/.test(ui)], [true, true]);
 check('the consent box only shows with a server; without one, the photo is said to stay on the phone', /online \? html`[\s\S]*name="consent"[\s\S]*photo\.local\.only/.test(ui), true);
 check('street thumbnails load lazily', /image\.loading = 'lazy'/.test(ui), true);
+check('a picture that fails to load takes its tile away (no empty box)', [/image\.addEventListener\('error', fail\)/.test(ui), /probe\.addEventListener\('error', fail\)/.test(ui), /entry\.items = entry\.items\.filter\(\(item\) => !broken\.has\(item\.thumb\)\)/.test(ui)], [true, true, true]);
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
